@@ -1,0 +1,75 @@
+/* ---- 共通ダイアログ AppDialog（alert / confirm / prompt の代わり）。問題投稿サイトの appDialogStyle.css と同じ見た目 ---- */
+.app-dialog-overlay {
+	position: fixed;
+	inset: 0;
+	background: rgba(15, 20, 26, 0.55);
+	backdrop-filter: blur(3px);
+	z-index: 20000;
+	display: flex;
+	justify-content: center;
+	align-items: center;
+	padding: 1rem;
+}
+.app-dialog-content {
+	background: var(--surface);
+	padding: 1.5rem;
+	border-radius: var(--radius-lg);
+	width: 100%;
+	max-width: 360px;
+	box-shadow: var(--shadow-lg);
+	text-align: center;
+}
+.app-dialog-title {
+	font-weight: 700;
+	font-size: 1.1rem;
+	margin-bottom: 0.6rem;
+}
+.app-dialog-message {
+	font-size: 0.92rem;
+	line-height: 1.6;
+	white-space: pre-line;
+	margin-bottom: 1.3rem;
+	word-break: break-word;
+}
+.app-dialog-input {
+	margin-bottom: 1.3rem;
+	text-align: center;
+}
+.app-dialog-actions {
+	display: flex;
+	flex-direction: column;
+	gap: 0.6rem;
+}
+.app-dialog-ok,
+.app-dialog-cancel {
+	font-family: inherit;
+	font-weight: 700;
+	font-size: 1rem;
+	padding: 0.75rem 1.2rem;
+	width: 100%;
+	cursor: pointer;
+	border-radius: var(--radius-md);
+}
+.app-dialog-ok {
+	background: var(--primary);
+	color: #fff;
+	border: none;
+	box-shadow: var(--shadow-sm);
+}
+.app-dialog-ok:hover {
+	background: var(--primary-dark);
+}
+.app-dialog-ok.app-dialog-danger {
+	background: #d64545;
+}
+.app-dialog-ok.app-dialog-danger:hover {
+	background: #b83a3a;
+}
+.app-dialog-cancel {
+	background: var(--surface-alt);
+	color: var(--text-muted);
+	border: 1.5px solid var(--border);
+}
+.app-dialog-cancel:hover {
+	background: var(--border);
+}

@@ -1,0 +1,62 @@
+/* ---- iOS風のセグメントコントロール（SegmentedTabs.tsx）。高校見学の .segmented-control と同じ見た目 ---- */
+.segmented-control {
+	position: relative;
+	display: flex;
+	/* 「依頼する」などの作成ボタンや、下のカードと、同じ幅（親の幅いっぱい） */
+	width: 100%;
+	margin: 0;
+	padding: 4px;
+	box-sizing: border-box;
+	background-color: #e4e5ea;
+	border-radius: var(--radius-full);
+}
+.segmented-thumb {
+	position: absolute;
+	top: 4px;
+	bottom: 4px;
+	left: 4px;
+	/* 項目の数に合わせた幅。選ばれた項目の位置まで、すべって動く */
+	width: calc((100% - 8px) / var(--seg-count, 2));
+	transform: translateX(calc(var(--seg-index, 0) * 100%));
+	background-color: var(--surface);
+	border-radius: var(--radius-full);
+	box-shadow: 0 2px 8px rgba(20, 30, 40, 0.14);
+	transition: transform 0.28s var(--ease);
+	pointer-events: none;
+}
+.segmented-item {
+	position: relative;
+	z-index: 1;
+	flex: 1;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.4rem;
+	padding: 0.65rem 0.5rem;
+	font-family: inherit;
+	font-weight: 700;
+	font-size: 0.95rem;
+	color: var(--text);
+	background: none;
+	border: none;
+	border-radius: var(--radius-full);
+	cursor: pointer;
+	transition: color 0.2s var(--ease);
+	white-space: nowrap;
+}
+.segmented-item.active {
+	color: var(--primary);
+}
+.tab-badge {
+	width: 0.55rem;
+	height: 0.55rem;
+	border-radius: var(--radius-full);
+	background-color: #ff3b30;
+	flex-shrink: 0;
+}
+@media (max-width: 420px) {
+	.segmented-item {
+		font-size: 0.82rem;
+		padding: 0.6rem 0.2rem;
+	}
+}

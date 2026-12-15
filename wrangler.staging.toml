@@ -1,0 +1,27 @@
+# ★ テスト用Worker（T-each-staging 用）。デプロイは： npx wrangler deploy -c wrangler.staging.toml
+#   本番（wrangler.toml）との違い：Workerの名前／自動処理（cron）なし。ボードのデータ（Durable Object）は、本番とは別。
+#   秘密の設定（Secret）は、このWorkerにも、別に登録する（本番とは別のWorker）。
+name = "t-each-api-staging"
+main = "worker/worker.ts"
+compatibility_date = "2025-05-08"
+compatibility_flags = ["nodejs_compat"]
+
+[observability]
+enabled = true
+
+[vars]
+# Firebaseのプロジェクトid（firebaseConfig の projectId と同じ値）。秘密の情報ではない
+FIREBASE_PROJECT_ID = "appsforschool-study"
+# ブラウザからのアクセスを許可する画面のオリジン（カンマ区切り）
+ALLOWED_ORIGINS = "https://appsforschool.github.io,http://localhost:5173"
+
+# テスト用：自動処理（cron）は、動かさない。本番と同じFirestoreを、勝手に、自動削除しないため。
+
+# ボード1つ（＝セッション1つ）につき、Durable Objectを1つ使う。ボードのデータは、そのSQLiteに保存される。
+[durable_objects]
+bindings = [{ name = "TLDRAW_DURABLE_OBJECT", class_name = "TldrawDurableObject" }]
+
+# SQLiteのストレージ方式（無料プランで使える方式）
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TldrawDurableObject"]

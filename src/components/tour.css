@@ -1,0 +1,58 @@
+/* ---- ツアー（TourOverlay.tsx） ---- */
+.tour-layer {
+	position: fixed;
+	inset: 0;
+	z-index: 30000;
+}
+.tour-backdrop {
+	position: absolute;
+	inset: 0;
+}
+.tour-spot {
+	position: absolute;
+	border-radius: 12px;
+	box-shadow: 0 0 0 9999px rgba(15, 20, 26, 0.62);
+	outline: 2px solid #fff;
+	pointer-events: none;
+	transition: top 0.25s var(--ease), left 0.25s var(--ease), width 0.25s var(--ease), height 0.25s var(--ease);
+}
+.tour-tip {
+	position: absolute;
+	background: var(--surface);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-lg);
+	padding: 1rem 1.1rem;
+	display: grid;
+	gap: 0.35rem;
+	text-align: left;
+}
+.tour-count {
+	font-size: 0.72rem;
+	font-weight: 700;
+	color: var(--primary);
+}
+.tour-title {
+	font-size: 1rem;
+	font-weight: 700;
+}
+.tour-text {
+	font-size: 0.88rem;
+	line-height: 1.6;
+	color: var(--text);
+}
+.tour-actions {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	margin-top: 0.4rem;
+}
+.tour-skip {
+	font-family: inherit;
+	font-size: 0.8rem;
+	color: var(--text-muted);
+	background: none;
+	border: none;
+	cursor: pointer;
+	text-decoration: underline;
+	padding: 0.2rem 0;
+}

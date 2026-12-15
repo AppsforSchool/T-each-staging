@@ -1,0 +1,35 @@
+{
+	"name": "t-each",
+	"private": true,
+	"version": "0.1.0",
+	"type": "module",
+	"scripts": {
+		"dev": "vite",
+		"dev:worker": "wrangler dev --port 8787",
+		"build": "vite build",
+		"typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p worker/tsconfig.json",
+		"deploy:worker": "wrangler deploy",
+		"deploy:staging": "wrangler deploy -c wrangler.staging.toml",
+		"make-dev-vars": "node scripts/make-dev-vars.mjs"
+	},
+	"dependencies": {
+		"@tldraw/sync": "^5.5.2",
+		"@tldraw/sync-core": "^5.5.2",
+		"@tldraw/tlschema": "^5.5.2",
+		"firebase": "12.14.0",
+		"itty-router": "^5.0.18",
+		"react": "^19.2.1",
+		"react-dom": "^19.2.1",
+		"react-router-dom": "^6.28.2",
+		"tldraw": "^5.5.2"
+	},
+	"devDependencies": {
+		"@cloudflare/workers-types": "^5.20261006.1",
+		"@types/react": "^19.2.7",
+		"@types/react-dom": "^19.2.3",
+		"@vitejs/plugin-react": "^6.0.1",
+		"typescript": "^5.8.3",
+		"vite": "^8.0.16",
+		"wrangler": "^4.75.0"
+	}
+}
