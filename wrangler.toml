@@ -14,7 +14,7 @@ ALLOWED_ORIGINS = "https://appsforschool.github.io,http://localhost:5173"
 
 # 自動処理（M7）：毎日1回。UTCの18:00＝日本時間の午前3時（利用の少ない時間帯）
 [triggers]
-crons = ["0 18 * * *"]
+crons = ["0 18 * * *", "30 18 * * *"] # 18:00＝これまでの自動処理／18:30＝未ログインの依頼まわりの掃除
 
 # ボード1つ（＝セッション1つ）につき、Durable Objectを1つ使う。ボードのデータは、そのSQLiteに保存される。
 [durable_objects]

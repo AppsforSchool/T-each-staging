@@ -211,7 +211,19 @@ export type GuestRequestStatus = 'requested' | 'approved' | 'declined' | 'expire
 export type GuestTutor = { id: string; name: string }
 
 /** 未ログインの人が見る、自分の依頼の状況 */
-export type GuestRequestView = { status: GuestRequestStatus; tutorName: string; createdAt: string; expiresAt: string }
+export type GuestRequestView = {
+	status: GuestRequestStatus
+	tutorName: string
+	guestName: string // 依頼に書いた呼び名（ボードのカーソルに出す）
+	createdAt: string
+	expiresAt: string
+	/** 承諾されていて、ボードを使える期間内か */
+	boardOpen: boolean
+	boardExpiresAt: string | null
+}
 
 /** 受け取った人（相手）が見る、外部（未ログイン）からの依頼 */
 export type GuestRequestForTutor = { id: string; guestName: string; text: string; comment: string; imageUrls: string[]; createdAt: string }
+
+/** 承諾した、外部（未ログイン）の人とのボード（期限内のもの） */
+export type GuestActiveForTutor = { id: string; guestName: string; boardExpiresAt: string }

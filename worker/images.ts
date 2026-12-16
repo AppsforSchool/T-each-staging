@@ -15,7 +15,11 @@ export async function readImageFile(request: Request): Promise<File | Response> 
 	} catch {
 		return fail(400, 'invalid_form', 'リクエストの形式が正しくありません')
 	}
-	const file = form.get('file')
+	return checkImageFile(form.get('file'))
+}
+
+/** 画像ファイルの形式とサイズを検証する（問題があれば、エラー応答を返す）。 */
+export function checkImageFile(file: unknown): File | Response {
 	if (!(file instanceof File)) return fail(400, 'no_file', 'ファイルがありません')
 	if (!(LIMITS.imageMimeTypes as readonly string[]).includes(file.type))
 		return fail(415, 'unsupported_type', 'この形式の画像は使えません（JPEG・PNG・WebP・GIFのみ）')

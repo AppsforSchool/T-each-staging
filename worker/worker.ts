@@ -7,7 +7,19 @@ import { listFeedback, submitFeedback } from './feedback'
 import { uploadImage, uploadSessionImage } from './images'
 import { sendMessage } from './messages'
 import { getGuestPref, setGuestPref } from './guestPref'
-import { guestCreateRequest, guestRequestStatus, guestTutors, guestUploadImage, listGuestRequestsForMe, respondGuestRequest } from './guestRequests'
+import {
+	cleanupGuestData,
+	guestBoardImage,
+	guestBoardToken,
+	guestCreateRequest,
+	guestRequestStatus,
+	guestTutors,
+	guestUploadImage,
+	listGuestRequestsForMe,
+	respondGuestRequest,
+	tutorBoardImage,
+	tutorBoardToken,
+} from './guestRequests'
 import { deleteNotice, listNoticeSeen, listNotices, listSentNotices, markNoticesSeen, sendNotice } from './notices'
 import { pushConfig } from './push'
 import { createBoard, deleteBoard, getMemoForAdmin, getOwnMemo, deleteBoardMessage, issueBoardsToken, renameBoard, sendBoardMessage, uploadBoardImage } from './boards'
@@ -73,6 +85,10 @@ const router = AutoRouter<IRequest, [env: Env, ctx: ExecutionContext]>({
 	.post('/api/guest/images', guestUploadImage)
 	.post('/api/guest/requests', guestCreateRequest)
 	.post('/api/guest/requests/status', guestRequestStatus)
+	.post('/api/guest/board-token', guestBoardToken)
+	.post('/api/guest/board-images', guestBoardImage)
+	.post('/api/guest-requests/:id/board-token', authed(tutorBoardToken))
+	.post('/api/guest-requests/:id/images', authed(tutorBoardImage))
 	.post('/api/guest-requests', authed(listGuestRequestsForMe))
 	.post('/api/guest-requests/:id/respond', authed(respondGuestRequest))
 	.post('/api/images', authed(uploadImage))
@@ -131,8 +147,11 @@ function corsHeaders(request: Request, env: Env): Record<string, string> {
 
 export default {
 	// 毎日1回、Cron Triggers（wrangler.toml の [triggers]）から呼ばれる。自動拒否・自動終了・削除・整理（worker/cron.ts）
-	async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-		ctx.waitUntil(runDailyCleanup(env).then(() => undefined))
+	async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+		// 2回目（18:30）は、未ログインの依頼まわりの掃除。1回目（18:00）は、これまでの自動処理。
+		// （外部通信の上限が、実行ごとに別になるよう、2つに分けている）
+		if (controller.cron === '30 18 * * *') ctx.waitUntil(cleanupGuestData(env).then(() => undefined))
+		else ctx.waitUntil(runDailyCleanup(env).then(() => undefined))
 	},
 
 	async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {

@@ -17,6 +17,7 @@ import 'tldraw/tldraw.css'
 import { LIMITS } from '../../shared/limits'
 import { apiFetch } from '../api'
 import { useAuth } from '../auth'
+import { guestFetch } from '../lib/guestApi'
 import { useViewOnly } from '../lib/viewAs'
 import { API_BASE, TLDRAW_LICENSE_KEY } from '../config'
 import { db } from '../firebase'
@@ -28,6 +29,8 @@ import { useUser } from '../lib/users'
 // （styles.css の --primary と --accent と、同じ色）
 const CURSOR_COLOR = { requester: '#1e9e8f', tutor: '#5b6ee8' } as const
 export type BoardRole = keyof typeof CURSOR_COLOR
+/** 'guest-requests'：未ログインの人からの依頼（承諾後のボード）。受け取った人は、この種類で開く */
+export type BoardScope = 'sessions' | 'rooms' | 'boards' | 'guest-requests'
 
 /** 名前を読み込んでから、ボードを開く（接続したあとに、名前が変わって、つなぎ直しになるのを避ける） */
 export function Board({
@@ -40,7 +43,7 @@ export function Board({
 	/** セッションのID（scope が 'rooms' のときは、ルームのID） */
 	sessionId: string
 	role?: BoardRole
-	scope?: 'sessions' | 'rooms' | 'boards'
+	scope?: BoardScope
 	/** カーソルの色。指定がなければ、role から決める */
 	color?: string
 	/** ボードの同期が、つながった（またはエラーになった）ときに、1回呼ばれる。読み込みの進みの表示に使う */
@@ -80,26 +83,33 @@ function BoardInner({
 	userName,
 	cursorColor,
 	scope,
+	getToken,
+	uploadImage,
 	onReady,
 }: {
 	sessionId: string
 	userId: string
 	userName: string
 	cursorColor: string
-	scope: 'sessions' | 'rooms' | 'boards'
+	scope: BoardScope
+	/** 指定すると、トークンの取得を、これに置き換える（ログインしていない人の、ボード用） */
+	getToken?: (() => Promise<string>) | undefined
+	/** 指定すると、画像のアップロードを、これに置き換える（URLを返す） */
+	uploadImage?: ((file: File) => Promise<string>) | undefined
 	onReady?: () => void
 }) {
 	const getUri = useCallback(async () => {
-		const { token } = await apiFetch<{ token: string }>(`/api/${scope}/${sessionId}/board-token`, { method: 'POST' })
+		const token = getToken ? await getToken() : (await apiFetch<{ token: string }>(`/api/${scope}/${sessionId}/board-token`, { method: 'POST' })).token
 		const wsBase = API_BASE.replace(/^http/, 'ws') // https → wss、http → ws
 		return `${wsBase}/api/board/${sessionId}/connect?token=${encodeURIComponent(token)}`
-	}, [sessionId, scope])
+	}, [sessionId, scope, getToken])
 
 	const assets = useMemo<TLAssetStore>(
 		() => ({
 			upload: async (_asset, file) => {
 				try {
 					const prepared = await prepareImage(file as File)
+					if (uploadImage) return { src: await uploadImage(prepared) }
 					const fd = new FormData()
 					fd.append('file', prepared)
 					const r = await apiFetch<{ url: string }>(`/api/${scope}/${sessionId}/images`, { method: 'POST', body: fd })
@@ -111,7 +121,7 @@ function BoardInner({
 			},
 			resolve: (asset) => asset.props.src,
 		}),
-		[sessionId, scope]
+		[sessionId, scope, uploadImage]
 	)
 
 	// カーソルに出す名前と色。tldraw v5 では、useSync に「users（現在の利用者を返す仕組み）」を渡す。
@@ -154,7 +164,7 @@ function BoardInner({
 		(editor: Editor) =>
 			editor.store.listen(
 				() => {
-					if (editor.getIsReadonly()) return
+					if (editor.getIsReadonly() || scope === 'guest-requests') return // 未ログインの依頼のボードは、最終更新時刻の記録はしない
 					const now = Date.now()
 					if (now - lastWrite.current < LIMITS.activityWriteIntervalMs) return
 					lastWrite.current = now
@@ -183,4 +193,29 @@ function BoardInner({
 			)}
 		</div>
 	)
+}
+
+/** 未ログインの人が使う、ボード（承諾された依頼のボード）。ログインなしで、合言葉（key）でつなぐ。 */
+export function GuestBoard({ requestId, requestKey, name, color, onReady }: { requestId: string; requestKey: string; name: string; color: string; onReady?: () => void }) {
+	const getToken = useCallback(
+		async () =>
+			(
+				await guestFetch<{ token: string }>('/api/guest/board-token', {
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ id: requestId, key: requestKey }),
+				})
+			).token,
+		[requestId, requestKey]
+	)
+	const uploadImage = useCallback(
+		async (file: File) => {
+			const fd = new FormData()
+			fd.append('id', requestId)
+			fd.append('key', requestKey)
+			fd.append('file', file)
+			return (await guestFetch<{ url: string }>('/api/guest/board-images', { body: fd })).url
+		},
+		[requestId, requestKey]
+	)
+	return <BoardInner sessionId={requestId} userId={`guest-${requestId.slice(0, 8)}`} userName={name} cursorColor={color} scope="guest-requests" getToken={getToken} uploadImage={uploadImage} onReady={onReady} />
 }

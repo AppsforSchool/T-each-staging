@@ -17,6 +17,8 @@ import { useLoadGuestPref } from './lib/guestPref'
 import { GuestPrefModal } from './components/GuestPrefModal'
 import { GuestRequestModal, GuestStatusModal } from './components/GuestRequestModals'
 import { loadSavedGuestRequest } from './lib/guestApi'
+import { GuestBoardPage } from './pages/GuestBoardPage'
+import { GuestSessionPage } from './pages/GuestSessionPage'
 import { TrialBoard } from './pages/TrialBoard'
 import { BoardPage } from './pages/BoardPage'
 import { MemoPage } from './pages/MemoPage'
@@ -43,12 +45,12 @@ function Recorder() {
  *     （「ようこそ」から開いたなら「ようこそ」、試し利用の画面から開いたなら、その試し利用の画面）
  */
 function GuestFlow() {
-	const [stage, setStage] = useState<'ask' | 'notice' | 'board' | 'request' | 'status'>('ask')
+	const [stage, setStage] = useState<'ask' | 'notice' | 'board' | 'request' | 'status' | 'guestboard'>('ask')
 	const [loginOpen, setLoginOpen] = useState(false)
 
 	return (
 		<>
-			{stage === 'board' ? <TrialBoard onLogin={() => setLoginOpen(true)} /> : <div className="entry-bg" />}
+			{stage === 'board' ? <TrialBoard onLogin={() => setLoginOpen(true)} /> : stage === 'guestboard' ? <GuestBoardPage onBack={() => setStage('status')} onLogin={() => setLoginOpen(true)} /> : <div className="entry-bg" />}
 			{!loginOpen && stage === 'ask' && (
 				<GuestEntryModal
 					onGuest={() => setStage('notice')}
@@ -58,7 +60,7 @@ function GuestFlow() {
 				/>
 			)}
 			{!loginOpen && stage === 'request' && <GuestRequestModal onClose={() => setStage('ask')} onSent={() => setStage('status')} />}
-			{!loginOpen && stage === 'status' && <GuestStatusModal onClose={() => setStage('ask')} onNew={() => setStage('request')} />}
+			{!loginOpen && stage === 'status' && <GuestStatusModal onClose={() => setStage('ask')} onNew={() => setStage('request')} onOpenBoard={() => setStage('guestboard')} />}
 			{!loginOpen && stage === 'notice' && <GuestNoticeModal onStart={() => setStage('board')} />}
 			{loginOpen && <LoginModal onClose={() => setLoginOpen(false)} />}
 		</>
@@ -89,6 +91,7 @@ export function App() {
 		<Routes>
 			<Route path="/" element={<RequireAuth><Home /></RequireAuth>} />
 			<Route path="/s/:id" element={<RequireAuth><SessionPage /></RequireAuth>} />
+			<Route path="/g/:id" element={<RequireAuth><GuestSessionPage /></RequireAuth>} />
 			<Route path="/memo" element={<RequireAuth><MemoPage /></RequireAuth>} />
 			<Route path="/b/:id" element={<RequireAuth><BoardPage /></RequireAuth>} />
 			<Route path="/r/:id" element={<RequireAuth><RoomPage /></RequireAuth>} />

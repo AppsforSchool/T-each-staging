@@ -42,6 +42,7 @@ export const LIMITS = {
 	guestRequestTtlHours: 24, // 承諾されないまま、期限切れになるまでの時間
 	maxPendingGuestRequestsPerTutor: 5, // 1人の相手に、同時に溜められる、未ログインの依頼の数
 	guestNameMaxChars: 20, // 呼び名
+	guestBoardTtlHours: 72, // 承諾されてから、未ログインの人が、ボードを使える時間
 
 	// お知らせ（管理者 → 利用者）
 	noticeTitleMaxChars: 30, // 件名（省略可）

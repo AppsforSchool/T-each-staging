@@ -1,10 +1,12 @@
 import type { IRequest } from 'itty-router'
 import { LIMITS } from '../shared/limits'
-import type { GuestRequestForTutor, GuestRequestStatus, GuestRequestView, GuestTutor } from '../shared/types'
-import type { FsData, FsEnv } from './firestore'
+import type { GuestActiveForTutor, GuestRequestForTutor, GuestRequestStatus, GuestRequestView, GuestTutor } from '../shared/types'
+import { type BoardEnv, deleteBoardData } from './board'
+import { signBoardToken } from './boardToken'
+import type { FsData, FsDoc, FsEnv } from './firestore'
 import { fsBatch, fsGet, fsQuery } from './firestore'
 import { fail } from './http'
-import { imgbbUpload, readImageFile, type ImgEnv } from './images'
+import { checkImageFile, imgbbUpload, readImageFile, type ImgEnv } from './images'
 
 // ★ 未ログインの人からの依頼（ログインしていない人が、「受け付ける」と答えた人に、依頼を送る）。
 //   teach_guest_requests/{id}  … 依頼本体。{ tutorId, guestName, text, comment, imageUrls, status, keyHash, createdAt, expiresAt, ... }
@@ -199,6 +201,102 @@ export async function guestCreateRequest(request: IRequest, env: GuestEnv): Prom
 }
 
 // ---------------- 状況を見る（合言葉を持つ人だけ） ----------------
+// ---------------- ボード（承諾されたあと） ----------------
+// ボードの部屋のIDは、依頼のIDと同じ。ゲスト（合言葉）と、受け取った人（ログイン）が、それぞれ、短命のトークンを受け取って、つなぐ。
+// 使える期間は、承諾から72時間。ゲストのボードには、チャットも通話もない。画像は、1ボードにつき15枚まで（依頼に付けた分を含む）。
+const BOARD_TOKEN_SECONDS = 300
+
+const boardExpiry = (d: FsData): Date | null =>
+	d.status === 'approved' && d.respondedAt instanceof Date && typeof d.boardId === 'string'
+		? new Date(d.respondedAt.getTime() + LIMITS.guestBoardTtlHours * 3600_000)
+		: null
+const isBoardOpen = (d: FsData) => {
+	const e = boardExpiry(d)
+	return !!e && e.getTime() > Date.now()
+}
+
+/** 合言葉が合う依頼だけを返す（合わなければ null） */
+async function findByKey(env: FsEnv, id: unknown, key: unknown): Promise<FsDoc | null> {
+	if (typeof id !== 'string' || !UUID.test(id) || typeof key !== 'string' || !key) return null
+	const doc = await fsGet(env, `teach_guest_requests/${id}`)
+	return doc && doc.data.keyHash === (await sha256(key)) ? doc : null
+}
+
+const closed = () => fail(410, 'board_closed', 'このボードは、使える期間が終わりました')
+
+async function boardTokenFor(env: GuestEnv, doc: FsDoc, userId: string): Promise<Response> {
+	const exp = Math.floor(Date.now() / 1000) + BOARD_TOKEN_SECONDS
+	const token = await signBoardToken({ roomId: doc.id, userId, readonly: false, exp }, env.BOARD_TOKEN_SECRET)
+	return Response.json({ token, readonly: false, expiresIn: BOARD_TOKEN_SECONDS })
+}
+
+/** ボードに画像を追加する（依頼に付けた分を含めて、15枚まで）。削除用URLは、見る人が読めない場所に残す。 */
+async function addBoardImage(env: ImgEnv, doc: FsDoc, file: File, addedBy: string): Promise<Response> {
+	const initial = Array.isArray(doc.data.imageUrls) ? doc.data.imageUrls.length : 0
+	const added = typeof doc.data.boardImages === 'number' ? doc.data.boardImages : 0
+	if (initial + added >= LIMITS.maxImagesPerSession) return fail(409, 'image_limit', `画像は、1つのボードにつき${LIMITS.maxImagesPerSession}枚までです`)
+	const up = await imgbbUpload(env, file)
+	if (up instanceof Response) return up
+	const record = { type: 'create' as const, path: `teach_guest_requests/${doc.id}/images/${crypto.randomUUID()}`, data: { url: up.url, deleteUrl: up.deleteUrl, addedBy, addedAt: new Date() } }
+	try {
+		await fsBatch(env, [{ type: 'set', path: `teach_guest_requests/${doc.id}`, data: { boardImages: added + 1 }, ifUpdateTime: doc.updateTime }, record])
+	} catch {
+		await fsBatch(env, [record]).catch(() => {}) // 同時に更新された → 数え漏れは許し、記録だけ残す
+	}
+	return Response.json({ url: up.url })
+}
+
+/** POST /api/guest/board-token — { id, key }。未ログインの人が、ボードにつなぐためのトークン。 */
+export async function guestBoardToken(request: IRequest, env: GuestEnv): Promise<Response> {
+	const body = (await request.json().catch(() => ({}))) as { id?: unknown; key?: unknown }
+	const doc = await findByKey(env, body.id, body.key)
+	if (!doc) return fail(404, 'not_found', '依頼が見つかりません')
+	if (!isBoardOpen(doc.data)) return closed()
+	return boardTokenFor(env, doc, `guest-${doc.id.slice(0, 8)}`)
+}
+
+/** POST /api/guest/board-images — フォーム（id・key・file）。未ログインの人が、ボードに画像を追加する。 */
+export async function guestBoardImage(request: IRequest, env: GuestEnv): Promise<Response> {
+	let form: FormData
+	try {
+		form = await request.formData()
+	} catch {
+		return fail(400, 'invalid_form', 'リクエストの形式が正しくありません')
+	}
+	const doc = await findByKey(env, form.get('id'), form.get('key'))
+	if (!doc) return fail(404, 'not_found', '依頼が見つかりません')
+	if (!isBoardOpen(doc.data)) return closed()
+	const file = checkImageFile(form.get('file'))
+	if (file instanceof Response) return file
+	return addBoardImage(env, doc, file, `guest-${doc.id.slice(0, 8)}`)
+}
+
+/** 自分（相手）の、期限内のボードの依頼だけを返す */
+async function ownOpenBoard(env: FsEnv, request: IRequest, userId: string): Promise<FsDoc | null> {
+	const id = String(request.params.id ?? '')
+	if (!UUID.test(id)) return null
+	const doc = await fsGet(env, `teach_guest_requests/${id}`)
+	return doc && doc.data.tutorId === userId ? doc : null
+}
+
+/** POST /api/guest-requests/:id/board-token — 受け取った人が、ボードにつなぐためのトークン。 */
+export async function tutorBoardToken(request: IRequest, env: GuestEnv, who: { userId: string }): Promise<Response> {
+	const doc = await ownOpenBoard(env, request, who.userId)
+	if (!doc) return fail(404, 'not_found', '依頼が見つかりません')
+	if (!isBoardOpen(doc.data)) return closed()
+	return boardTokenFor(env, doc, who.userId)
+}
+
+/** POST /api/guest-requests/:id/images — 受け取った人が、ボードに画像を追加する。 */
+export async function tutorBoardImage(request: IRequest, env: GuestEnv, who: { userId: string }): Promise<Response> {
+	const doc = await ownOpenBoard(env, request, who.userId)
+	if (!doc) return fail(404, 'not_found', '依頼が見つかりません')
+	if (!isBoardOpen(doc.data)) return closed()
+	const file = await readImageFile(request)
+	if (file instanceof Response) return file
+	return addBoardImage(env, doc, file, who.userId)
+}
+
 const effectiveStatus = (d: FsData): GuestRequestStatus => {
 	const s = d.status as GuestRequestStatus
 	return s === 'requested' && d.expiresAt instanceof Date && d.expiresAt.getTime() <= Date.now() ? 'expired' : s
@@ -216,8 +314,11 @@ export async function guestRequestStatus(request: IRequest, env: GuestEnv): Prom
 	return Response.json({
 		status: effectiveStatus(doc.data),
 		tutorName: str(tutor?.data.name) || '相手',
+		guestName: str(doc.data.guestName) || 'ゲスト',
 		createdAt: iso(doc.data.createdAt),
 		expiresAt: iso(doc.data.expiresAt),
+		boardOpen: isBoardOpen(doc.data),
+		boardExpiresAt: boardExpiry(doc.data)?.toISOString() ?? null,
 	} satisfies GuestRequestView)
 }
 
@@ -236,7 +337,12 @@ export async function listGuestRequestsForMe(_request: IRequest, env: FsEnv, who
 			createdAt: iso(r.data.createdAt),
 		}))
 		.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
-	return Response.json({ items })
+	// 承諾した、期限内のボード
+	const approved = await fsQuery(env, 'teach_guest_requests', [['tutorId', who.userId], ['status', 'approved']], 50)
+	const active: GuestActiveForTutor[] = approved
+		.filter((r) => isBoardOpen(r.data))
+		.map((r) => ({ id: r.id, guestName: str(r.data.guestName) || 'ゲスト', boardExpiresAt: boardExpiry(r.data)!.toISOString() }))
+	return Response.json({ items, active })
 }
 
 /** POST /api/guest-requests/:id/respond — { accept: boolean }。承諾か、断る。承諾すると、ボードのIDを決める（ゲストのボードは、次の段階で使う）。 */
@@ -252,9 +358,59 @@ export async function respondGuestRequest(request: IRequest, env: FsEnv, who: { 
 		{
 			type: 'set',
 			path: `teach_guest_requests/${id}`,
-			data: body.accept ? { status: 'approved', respondedAt: now, boardId: crypto.randomUUID() } : { status: 'declined', respondedAt: now },
+			data: body.accept ? { status: 'approved', respondedAt: now, boardId: id } : { status: 'declined', respondedAt: now },
 			ifUpdateTime: doc.updateTime, // 同時に、別の操作が入ったときは、失敗させる
 		},
 	])
 	return Response.json({ ok: true })
+}
+
+// ---------------- 自動の掃除（毎日、cronの2回目で実行） ----------------
+//   ・1日ごとの上限のカウンター：3日より前のものを削除
+//   ・未ログインの依頼：作成から10日たったものを削除（ボードのデータと、画像の記録の整理を含む。ImgBBの画像は、消さない）
+//   無料プランは、1回の実行で使える外部通信が、50回まで。そのため、40回で止めて、残りを翌日に回す。
+
+export async function cleanupGuestData(env: BoardEnv): Promise<{ limits: number; requests: number }> {
+	let calls = 0
+	const MAX_CALLS = 40
+	let limitsDeleted = 0
+	let requestsDeleted = 0
+
+	const lim = await fsQuery(env, 'teach_guest_limits', [], 400)
+	calls++
+	const cutoff = new Date(Date.now() + 9 * 3600_000 - 3 * 86_400_000).toISOString().slice(0, 10)
+	const oldLimits = lim.filter((r) => r.id.slice(0, 10) < cutoff)
+	for (let i = 0; i < oldLimits.length && calls < MAX_CALLS; i += 200) {
+		await fsBatch(env, oldLimits.slice(i, i + 200).map((r) => ({ type: 'delete' as const, path: `teach_guest_limits/${r.id}` })))
+		calls++
+		limitsDeleted += Math.min(200, oldLimits.length - i)
+	}
+
+	const reqs = await fsQuery(env, 'teach_guest_requests', [], 200)
+	calls++
+	const stale = reqs.filter((r) => r.data.createdAt instanceof Date && r.data.createdAt.getTime() < Date.now() - 10 * 86_400_000)
+	for (const r of stale) {
+		if (calls + 4 > MAX_CALLS) break
+		const imgs = await fsQuery(env, 'images', [], 400, `teach_guest_requests/${r.id}`)
+		calls++
+		const now = new Date()
+		for (let i = 0; i < imgs.length; i += 100) {
+			await fsBatch(
+				env,
+				imgs.slice(i, i + 100).flatMap((m) => [
+					{ type: 'create' as const, path: `teach_orphaned_images/${m.id}`, data: { ...m.data, boardId: r.id, orphanedAt: now } },
+					{ type: 'delete' as const, path: `teach_guest_requests/${r.id}/images/${m.id}` },
+				])
+			)
+			calls++
+		}
+		if (typeof r.data.boardId === 'string') {
+			await deleteBoardData(env, r.data.boardId).catch((e) => console.error('deleteBoardData failed', e))
+			calls++
+		}
+		await fsBatch(env, [{ type: 'delete', path: `teach_guest_requests/${r.id}` }])
+		calls++
+		requestsDeleted++
+	}
+	return { limits: limitsDeleted, requests: requestsDeleted }
 }

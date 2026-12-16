@@ -159,7 +159,7 @@ export function GuestRequestModal({ onClose, onSent }: { onClose: () => void; on
 }
 
 /** 送った依頼の状況。10秒おきに、確認する。 */
-export function GuestStatusModal({ onClose, onNew }: { onClose: () => void; onNew: () => void }) {
+export function GuestStatusModal({ onClose, onNew, onOpenBoard }: { onClose: () => void; onNew: () => void; onOpenBoard: () => void }) {
 	const [view, setView] = useState<GuestRequestView | null>(null)
 	const [error, setError] = useState<string | null>(null)
 
@@ -188,7 +188,13 @@ export function GuestStatusModal({ onClose, onNew }: { onClose: () => void; onNe
 			case 'requested':
 				return <p>{view.tutorName}さんの返事を、待っています。（{fmt(view.expiresAt)} まで）<br />このページを閉じても、この端末のブラウザには、記録が残ります。</p>
 			case 'approved':
-				return <p>{view.tutorName}さんが、依頼を<b>承諾</b>しました。<br />ホワイトボードで一緒に学ぶ機能は、次のアップデートで、使えるようになります。</p>
+				return view.boardOpen ? (
+					<p>
+						{view.tutorName}さんが、依頼を<b>承諾</b>しました。<br />ホワイトボードで、一緒に学べます。（{view.boardExpiresAt ? fmt(view.boardExpiresAt) : ''} まで）
+					</p>
+				) : (
+					<p>{view.tutorName}さんが、依頼を承諾しました。ボードを使える期間は、終わりました。</p>
+				)
 			case 'declined':
 				return <p>{view.tutorName}さんは、今回は、依頼を受けられませんでした。別の人に、依頼を送れます。</p>
 			case 'expired':
@@ -202,6 +208,11 @@ export function GuestStatusModal({ onClose, onNew }: { onClose: () => void; onNe
 				{error && <p className="error">{error}</p>}
 				{!error && !view && <p className="muted">読み込み中…</p>}
 				{body()}
+				{view?.status === 'approved' && view.boardOpen && (
+					<button className="btn" onClick={onOpenBoard}>
+						ボードを開く
+					</button>
+				)}
 				{view && view.status !== 'requested' && (
 					<button className="btn" onClick={onNew}>
 						新しい依頼を送る

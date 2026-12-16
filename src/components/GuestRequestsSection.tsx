@@ -1,16 +1,22 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { GuestRequestForTutor } from '../../shared/types'
+import { useNavigate } from 'react-router-dom'
+import type { GuestActiveForTutor, GuestRequestForTutor } from '../../shared/types'
 import { ApiError, apiFetch } from '../api'
 import { AppDialog } from '../lib/appDialog'
 
 /** 外部（ログインしていない人）からの依頼。ホームの「依頼」タブの上に出す。未対応のものがなければ、何も出ない。30秒おきに確認する。 */
 export function GuestRequestsSection() {
+	const navigate = useNavigate()
 	const [items, setItems] = useState<GuestRequestForTutor[]>([])
+	const [active, setActive] = useState<GuestActiveForTutor[]>([])
 	const [busyId, setBusyId] = useState<string | null>(null)
 
 	const load = useCallback(() => {
-		apiFetch<{ items: GuestRequestForTutor[] }>('/api/guest-requests', { method: 'POST' })
-			.then((r) => setItems(r.items))
+		apiFetch<{ items: GuestRequestForTutor[]; active: GuestActiveForTutor[] }>('/api/guest-requests', { method: 'POST' })
+			.then((r) => {
+				setItems(r.items)
+				setActive(r.active)
+			})
 			.catch(() => {}) // 閲覧中・通信できないときは、何も出さない
 	}, [])
 	useEffect(() => {
@@ -33,6 +39,10 @@ export function GuestRequestsSection() {
 				body: JSON.stringify({ accept }),
 			})
 			setItems((cur) => cur.filter((x) => x.id !== it.id))
+			if (accept) {
+				load() // 承諾したら、「進行中のボード」に出す
+				await AppDialog.alert('承諾しました。「進行中のボード」から、ボードを開けます。')
+			}
 		} catch (e) {
 			await AppDialog.alert(e instanceof ApiError ? e.message : '送信できませんでした')
 			load()
@@ -41,12 +51,33 @@ export function GuestRequestsSection() {
 		}
 	}
 
-	if (items.length === 0) return null
+	if (items.length === 0 && active.length === 0) return null
+	const fmt = (iso: string) => new Date(iso).toLocaleString('ja-JP', { dateStyle: 'short', timeStyle: 'short' })
 	return (
 		<section className="card">
+			{active.length > 0 && (
+				<>
+					<p>
+						<b>進行中のボード</b> <span className="muted">（ログインしていない人との、ボード）</span>
+					</p>
+					{active.map((a) => (
+						<div key={a.id} className="user-row clickable" role="button" tabIndex={0} onClick={() => navigate(`/g/${a.id}`)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && navigate(`/g/${a.id}`)}>
+							<div className="user-row-text" style={{ flex: 1 }}>
+								<p>
+									<b>{a.guestName}</b>
+								</p>
+								<p className="muted">{fmt(a.boardExpiresAt)} まで使えます</p>
+							</div>
+							<span className="muted">開く ›</span>
+						</div>
+					))}
+				</>
+			)}
+			{items.length > 0 && (
 			<p>
 				<b>外部からの依頼</b> <span className="muted">（ログインしていない人から・{items.length}件）</span>
 			</p>
+			)}
 			{items.map((it) => (
 				<div key={it.id} className="feedback-row">
 					<div className="feedback-head">
