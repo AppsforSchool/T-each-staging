@@ -18,6 +18,7 @@ import { ApiError, apiFetch } from '../api'
 import { useAuth } from '../auth'
 import { db } from '../firebase'
 import { useUser } from '../lib/users'
+import { Modal } from './Modal'
 import { ProfileTap } from './ProfileTap'
 
 type Msg = { id: string; data: MessageDoc<Timestamp> }
@@ -49,7 +50,49 @@ function SystemNote({ m }: { m: MessageDoc<Timestamp> }) {
 	)
 }
 
-function Bubble({ m, mine, read, onDelete }: { m: MessageDoc<Timestamp>; mine: boolean; read: boolean; onDelete?: () => void }) {
+/** 「既読した人」の一覧（グループ）。 */
+function ReaderName({ userId }: { userId: string }) {
+	const u = useUser(userId)
+	return <li>{u?.name ?? '…'}</li>
+}
+
+function ReadersModal({ ids, text, onClose }: { ids: string[]; text: string; onClose: () => void }) {
+	return (
+		<Modal title={`既読した人（${ids.length}人）`} onClose={onClose}>
+			<div className="modal-body">
+				<p className="muted" style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', wordBreak: 'break-word' }}>
+					{text}
+				</p>
+				{ids.length === 0 ? (
+					<p className="muted">まだ、誰も既読にしていません。</p>
+				) : (
+					<ul style={{ paddingLeft: '1.2rem', margin: '0.4rem 0' }}>
+						{ids.map((id) => (
+							<ReaderName key={id} userId={id} />
+						))}
+					</ul>
+				)}
+			</div>
+		</Modal>
+	)
+}
+
+function Bubble({
+	m,
+	mine,
+	read,
+	readerCount,
+	onShowReaders,
+	onDelete,
+}: {
+	m: MessageDoc<Timestamp>
+	mine: boolean
+	read: boolean
+	/** グループのとき、既読にした人数（1対1では undefined） */
+	readerCount?: number | undefined
+	onShowReaders?: (() => void) | undefined
+	onDelete?: () => void
+}) {
 	const sender = useUser(mine ? null : m.senderId)
 	const time = m.createdAt.toDate().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })
 	return (
@@ -60,9 +103,18 @@ function Bubble({ m, mine, read, onDelete }: { m: MessageDoc<Timestamp>; mine: b
 						<ProfileTap userId={m.senderId}>{sender?.name ?? '…'}</ProfileTap>
 					</span>
 				)}
-				<div className="chat-bubble">{m.text}</div>
+				<div
+					className={`chat-bubble${onShowReaders ? ' clickable' : ''}`}
+					onClick={onShowReaders}
+					role={onShowReaders ? 'button' : undefined}
+					tabIndex={onShowReaders ? 0 : undefined}
+					onKeyDown={onShowReaders ? (e) => (e.key === 'Enter' || e.key === ' ') && onShowReaders() : undefined}
+				>
+					{m.text}
+				</div>
 				<span className="chat-time">
 					{mine && read && <span className="chat-read">既読</span>}
+					{mine && readerCount !== undefined && readerCount > 0 && <span className="chat-read">既読 {readerCount}人</span>}
 					{time}
 					{onDelete && (
 						<button className="link-btn" onClick={onDelete}>
@@ -83,6 +135,7 @@ export function Chat({
 	sessionId,
 	myLastRead,
 	peerLastRead,
+	groupReads,
 	canSend,
 	active = true,
 	scope = 'sessions',
@@ -93,6 +146,8 @@ export function Chat({
 	myLastRead?: Timestamp | undefined
 	/** 相手（1対1のセッションの、もう一人）の既読時刻。指定すると、自分のメッセージに「既読」を出す */
 	peerLastRead?: Timestamp | undefined
+	/** グループ用：自分以外のメンバーと、全員の既読時刻。指定すると、自分のメッセージに「既読 n人」を出し、押すと、既読した人の一覧を出す */
+	groupReads?: { memberIds: string[]; lastRead: Record<string, Timestamp> } | undefined
 	canSend: boolean
 	scope?: 'sessions' | 'rooms' | 'boards'
 	/** 指定すると、各メッセージに「削除」を出す（公開ホワイトボードの、つくった人が、コメントを削除するため） */
@@ -107,6 +162,7 @@ export function Chat({
 	const [sending, setSending] = useState(false)
 	const [error, setError] = useState<string | null>(null)
 	const [visibleTick, setVisibleTick] = useState(0)
+	const [readersView, setReadersView] = useState<{ text: string; ids: string[] } | null>(null)
 	const boxRef = useRef<HTMLDivElement>(null)
 	const didInitialScroll = useRef(false)
 	const lastWrite = useRef(0)
@@ -157,6 +213,10 @@ export function Chat({
 		return () => clearTimeout(t)
 	}, [msgs, myLastRead, sessionId, userId, visibleTick, active])
 
+	// グループ：このメッセージを既読にしたメンバー（自分以外・いま参加している人で、既読時刻がメッセージ以降の人）
+	const readersOf = (m: MessageDoc<Timestamp>): string[] =>
+		groupReads ? groupReads.memberIds.filter((id) => (groupReads.lastRead[id]?.toMillis() ?? -1) >= m.createdAt.toMillis()) : []
+
 	const send = async () => {
 		const t = text.trim()
 		if (!t || sending) return
@@ -185,7 +245,15 @@ export function Chat({
 					data.type === 'system' ? (
 						<SystemNote key={id} m={data} />
 					) : (
-						<Bubble key={id} m={data} mine={data.senderId === userId} read={!!peerLastRead && peerLastRead.toMillis() >= data.createdAt.toMillis()} onDelete={onDelete ? () => onDelete(id) : undefined} />
+						<Bubble
+							key={id}
+							m={data}
+							mine={data.senderId === userId}
+							read={!!peerLastRead && peerLastRead.toMillis() >= data.createdAt.toMillis()}
+							readerCount={groupReads && data.senderId === userId ? readersOf(data).length : undefined}
+							onShowReaders={groupReads && data.senderId === userId ? () => setReadersView({ text: data.text, ids: readersOf(data) }) : undefined}
+							onDelete={onDelete ? () => onDelete(id) : undefined}
+						/>
 					)
 				)}
 			</div>
@@ -215,6 +283,7 @@ export function Chat({
 			) : (
 				<p className="muted chat-readonly">終了しているため、読み取り専用です。書き込むには、セッションを再開してください。</p>
 			)}
+			{readersView && <ReadersModal ids={readersView.ids} text={readersView.text} onClose={() => setReadersView(null)} />}
 		</section>
 	)
 }

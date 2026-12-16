@@ -13,6 +13,10 @@ import { ProfileViewerHost } from './lib/profileViewer'
 import { hasContinued } from './lib/entry'
 import { useRecordTeachOpened } from './lib/teachOpened'
 import { useNoticeAlerts } from './lib/notices'
+import { useLoadGuestPref } from './lib/guestPref'
+import { GuestPrefModal } from './components/GuestPrefModal'
+import { GuestRequestModal, GuestStatusModal } from './components/GuestRequestModals'
+import { loadSavedGuestRequest } from './lib/guestApi'
 import { TrialBoard } from './pages/TrialBoard'
 import { BoardPage } from './pages/BoardPage'
 import { MemoPage } from './pages/MemoPage'
@@ -28,7 +32,8 @@ function RequireAuth({ children }: { children: ReactNode }) {
 function Recorder() {
 	useRecordTeachOpened()
 	useNoticeAlerts() // 管理者からのお知らせを、アラートで出す（一度だけ）
-	return null
+	useLoadGuestPref() // 「未ログインの人からの依頼を受け付けるか」の設定を、読み込む
+	return <GuestPrefModal /> // まだ選んでいない人にだけ、初回の質問を出す
 }
 
 /**
@@ -38,13 +43,22 @@ function Recorder() {
  *     （「ようこそ」から開いたなら「ようこそ」、試し利用の画面から開いたなら、その試し利用の画面）
  */
 function GuestFlow() {
-	const [stage, setStage] = useState<'ask' | 'notice' | 'board'>('ask')
+	const [stage, setStage] = useState<'ask' | 'notice' | 'board' | 'request' | 'status'>('ask')
 	const [loginOpen, setLoginOpen] = useState(false)
 
 	return (
 		<>
 			{stage === 'board' ? <TrialBoard onLogin={() => setLoginOpen(true)} /> : <div className="entry-bg" />}
-			{!loginOpen && stage === 'ask' && <GuestEntryModal onGuest={() => setStage('notice')} onLogin={() => setLoginOpen(true)} />}
+			{!loginOpen && stage === 'ask' && (
+				<GuestEntryModal
+					onGuest={() => setStage('notice')}
+					onLogin={() => setLoginOpen(true)}
+					onRequest={() => setStage('request')}
+					onStatus={loadSavedGuestRequest() ? () => setStage('status') : undefined}
+				/>
+			)}
+			{!loginOpen && stage === 'request' && <GuestRequestModal onClose={() => setStage('ask')} onSent={() => setStage('status')} />}
+			{!loginOpen && stage === 'status' && <GuestStatusModal onClose={() => setStage('ask')} onNew={() => setStage('request')} />}
 			{!loginOpen && stage === 'notice' && <GuestNoticeModal onStart={() => setStage('board')} />}
 			{loginOpen && <LoginModal onClose={() => setLoginOpen(false)} />}
 		</>

@@ -165,10 +165,12 @@ export async function fsQuery(
 	const fieldFilters = filters.map(([field, value, op]) => ({
 		fieldFilter: { field: { fieldPath: field }, op: op ?? 'EQUAL', value: encodeValue(value) },
 	}))
-	const where = fieldFilters.length === 1 ? fieldFilters[0] : { compositeFilter: { op: 'AND', filters: fieldFilters } }
+	// 条件が0個のときは where を付けない（Firestoreは、中身が空の複合条件を受け付けないため）
+	const where =
+		fieldFilters.length === 0 ? undefined : fieldFilters.length === 1 ? fieldFilters[0] : { compositeFilter: { op: 'AND', filters: fieldFilters } }
 	const url = parent ? `${base(env)}/${parent}:runQuery` : `${base(env)}:runQuery`
 	const res = await call(env, 'POST', url, {
-		structuredQuery: { from: [{ collectionId }], where, limit },
+		structuredQuery: { from: [{ collectionId }], ...(where ? { where } : {}), limit },
 	})
 	if (!res.ok) throw new Error(`fsQuery ${collectionId}: ${res.status} ${await res.text()}`)
 	const rows = (await res.json()) as {

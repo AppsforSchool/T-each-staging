@@ -27,7 +27,9 @@
 .segmented-item {
 	position: relative;
 	z-index: 1;
-	flex: 1;
+	/* どの項目も、同じ幅にする（min-width: 0 がないと、長い文字の項目だけが広がり、白い丸の位置がずれる） */
+	flex: 1 1 0;
+	min-width: 0;
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -42,7 +44,12 @@
 	border-radius: var(--radius-full);
 	cursor: pointer;
 	transition: color 0.2s var(--ease);
-	white-space: nowrap;
+	/* 狭い画面では、文字を、折り返して収める（はみ出して、重ならないように）。折り返しの位置は、文字の途中に入れた見えない区切り（U+200B）か、語の切れ目 */
+	white-space: normal;
+	word-break: keep-all;
+	overflow-wrap: anywhere;
+	line-height: 1.25;
+	text-align: center;
 }
 .segmented-item.active {
 	color: var(--primary);
@@ -54,9 +61,16 @@
 	background-color: #ff3b30;
 	flex-shrink: 0;
 }
-@media (max-width: 420px) {
+@media (max-width: 480px) {
 	.segmented-item {
-		font-size: 0.82rem;
-		padding: 0.6rem 0.2rem;
+		font-size: 0.8rem;
+		padding: 0.5rem 0.25rem;
+		min-height: 2.9rem; /* 1行の項目と、2行の項目で、高さがそろうように */
+	}
+	/* 赤い丸は、文字の横ではなく、項目の右上に重ねる（文字の幅を、減らさないため） */
+	.segmented-item .tab-badge {
+		position: absolute;
+		top: 0.4rem;
+		right: 0.5rem;
 	}
 }

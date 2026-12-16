@@ -202,7 +202,7 @@ export function RoomPage() {
 								閉じる
 							</button>
 						</div>
-						<Chat sessionId={id!} scope="rooms" myLastRead={room.lastRead?.[userId]} canSend={!viewOnly} active />
+						<Chat sessionId={id!} scope="rooms" myLastRead={room.lastRead?.[userId]} groupReads={{ memberIds: room.memberIds.filter((m) => m !== userId), lastRead: room.lastRead ?? {} }} canSend={!viewOnly} active />
 					</aside>
 				)}
 

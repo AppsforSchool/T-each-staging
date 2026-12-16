@@ -1512,3 +1512,8 @@ body.no-scroll {
 	padding-top: 0.4rem;
 	border-top: 1px solid var(--border);
 }
+
+/* グループのチャット：自分のメッセージを押すと、既読した人の一覧を出す */
+.chat-bubble.clickable {
+	cursor: pointer;
+}

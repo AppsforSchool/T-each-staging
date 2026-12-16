@@ -114,3 +114,15 @@ export async function deleteNotice(request: IRequest, env: FsEnv, who: { userId:
 	await fsDelete(env, `teach_notices/${id}`)
 	return Response.json({ ok: true })
 }
+
+/** POST /api/admin/notices/seen — 利用者ごとの「ここまで見た」日時を、すべて返す（お知らせごとの閲覧状況を、画面で割り出すため） */
+export async function listNoticeSeen(_request: IRequest, env: FsEnv, who: { userId: string }): Promise<Response> {
+	if (!(await isAdminUser(env, who.userId))) return fail(403, 'forbidden', '管理者だけが、見られます')
+	const rows = await fsQuery(env, 'teach_notice_seen', [], 2000)
+	const seen: Record<string, string> = {}
+	for (const r of rows) {
+		const t = iso(r.data.seenAt)
+		if (t) seen[r.id] = t
+	}
+	return Response.json({ seen })
+}

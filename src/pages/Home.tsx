@@ -6,6 +6,7 @@ import { useAuth } from '../auth'
 import { Header } from '../components/Header'
 import { LoadingOverlay } from '../components/LoadingOverlay'
 import { BoardsPanel } from '../components/BoardsPanel'
+import { GuestRequestsSection } from '../components/GuestRequestsSection'
 import { CreateBoardModal, CreateGroupModal, CreateRequestModal } from '../components/CreateModals'
 import { ProfileTap } from '../components/ProfileTap'
 import { SegmentedTabs } from '../components/SegmentedTabs'
@@ -165,7 +166,8 @@ export function Home() {
 					items={[
 						{ id: 'requests', label: '依頼', badge: requestsBadge },
 						{ id: 'groups', label: 'グループ', badge: groupsBadge },
-						{ id: 'boards', label: '公開ホワイトボード' },
+						// 「\u200b」は、狭い画面で「公開」と「ホワイトボード」の間で折り返せるようにする、見えない区切り（U+200B）
+						{ id: 'boards', label: '公開\u200bホワイトボード' },
 					]}
 					active={tab}
 					onChange={setTab}
@@ -187,6 +189,7 @@ export function Home() {
 								＋ 依頼する
 							</button>
 						)}
+						{!viewOnly && <GuestRequestsSection />}
 						{sessions.rows && <SessionList rows={sessions.rows} />}
 						{sessions.rows && sessions.rows.length === 0 && (
 							<section className="card">

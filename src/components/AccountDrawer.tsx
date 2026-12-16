@@ -6,6 +6,7 @@ import { AppDialog } from '../lib/appDialog'
 import { replayTour } from '../lib/tour'
 import { useUser } from '../lib/users'
 import { FeedbackListModal } from './FeedbackModals'
+import { saveGuestPref, useGuestPref } from '../lib/guestPref'
 import { NoticeListModal, NoticeSendModal, SentNoticesModal } from './NoticeModals'
 import { ViewAsSection } from './ViewAsParts'
 import { ProfileModal } from './ProfileModal'
@@ -21,6 +22,7 @@ export function AccountMenu() {
 	const [profile, setProfile] = useState<{ userId: string; edit: boolean } | null>(null)
 	const [listOpen, setListOpen] = useState(false)
 	const [feedbackListOpen, setFeedbackListOpen] = useState(false)
+	const guestPref = useGuestPref()
 	const [noticeListOpen, setNoticeListOpen] = useState(false)
 	const [noticeSendOpen, setNoticeSendOpen] = useState(false)
 	const [sentNoticesOpen, setSentNoticesOpen] = useState(false)
@@ -114,6 +116,19 @@ export function AccountMenu() {
 						>
 							お知らせ
 						</button>
+						{/* 未ログインの人からの依頼を受け付けるか（読み込めない間・他のアカウントとして閲覧中は、出さない） */}
+						{typeof guestPref === 'boolean' && (
+							<label className="check" style={{ margin: '0.4rem 0' }}>
+								<input
+									type="checkbox"
+									checked={guestPref}
+									onChange={(e) =>
+										saveGuestPref(e.target.checked).catch((err) => AppDialog.alert(err instanceof ApiError ? err.message : '保存できませんでした'))
+									}
+								/>
+								<span>未ログインの人からの依頼を受け付ける</span>
+							</label>
+						)}
 						<button
 							className="drawer-button logout"
 							disabled={busy}

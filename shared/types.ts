@@ -200,3 +200,18 @@ export type NoticeListResult = { items: NoticeItem[]; seenAt: string | null }
 
 /** 管理者が見る、送信済みのお知らせ。audience が 'all' なら全員、'some' なら targetIds の人だけ */
 export type SentNoticeItem = NoticeItem & { audience: 'all' | 'some'; targetIds: string[]; createdBy: string }
+
+/** 管理者用：利用者ごとの「ここまで見た」日時。{ ユーザーID: ISO形式の日時 }。記録のない人は、含まれない */
+export type NoticeSeenMap = Record<string, string>
+
+/** 未ログインの人からの依頼（teach_guest_requests/{id}）の状態 */
+export type GuestRequestStatus = 'requested' | 'approved' | 'declined' | 'expired'
+
+/** 未ログインの人が、依頼の相手として選べる人（受け付けている人だけ。名前のみ） */
+export type GuestTutor = { id: string; name: string }
+
+/** 未ログインの人が見る、自分の依頼の状況 */
+export type GuestRequestView = { status: GuestRequestStatus; tutorName: string; createdAt: string; expiresAt: string }
+
+/** 受け取った人（相手）が見る、外部（未ログイン）からの依頼 */
+export type GuestRequestForTutor = { id: string; guestName: string; text: string; comment: string; imageUrls: string[]; createdAt: string }

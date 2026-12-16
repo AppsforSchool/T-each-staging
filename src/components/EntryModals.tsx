@@ -52,7 +52,7 @@ export function ContinueAccountModal({ userId, onContinue }: { userId: string; o
 }
 
 /** 未ログインのとき。アカウントなしで、ボードを試すか、ログインするか。 */
-export function GuestEntryModal({ onGuest, onLogin }: { onGuest: () => void; onLogin: () => void }) {
+export function GuestEntryModal({ onGuest, onLogin, onRequest, onStatus }: { onGuest: () => void; onLogin: () => void; onRequest: () => void; onStatus?: (() => void) | undefined }) {
 	return (
 		<Modal title="T-eachへようこそ">
 			<div className="modal-body">
@@ -60,6 +60,14 @@ export function GuestEntryModal({ onGuest, onLogin }: { onGuest: () => void; onL
 				<button className="btn" onClick={onGuest}>
 					アカウントなしで利用する
 				</button>
+				<button className="btn" onClick={onRequest}>
+					ログインせずに、依頼を送る
+				</button>
+				{onStatus && (
+					<button className="btn ghost" onClick={onStatus}>
+						送った依頼の状況を見る
+					</button>
+				)}
 				<button className="btn ghost" onClick={onLogin}>
 					ログイン
 				</button>

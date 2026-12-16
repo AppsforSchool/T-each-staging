@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { LIMITS } from '../../shared/limits'
-import type { NoticeItem, NoticeListResult, SentNoticeItem } from '../../shared/types'
+import type { NoticeItem, NoticeListResult, NoticeSeenMap, SentNoticeItem } from '../../shared/types'
 import { ApiError, apiFetch } from '../api'
 import { useAllUsers } from '../lib/allUsers'
 import { AppDialog } from '../lib/appDialog'
@@ -159,6 +159,7 @@ export function NoticeSendModal({ onClose }: { onClose: () => void }) {
 /** 送信済みのお知らせ（管理者だけ）。宛先の確認と、削除。 */
 export function SentNoticesModal({ onClose }: { onClose: () => void }) {
 	const [items, setItems] = useState<SentNoticeItem[] | null>(null)
+	const [seen, setSeen] = useState<NoticeSeenMap | null>(null) // 利用者ごとの「ここまで見た」日時（読み込めなかったら null＝閲覧状況は出さない）
 	const [error, setError] = useState<string | null>(null)
 	const { users } = useAllUsers()
 	const nameOf = useMemo(() => new Map((users ?? []).map((u) => [u.id, u.name])), [users])
@@ -167,7 +168,20 @@ export function SentNoticesModal({ onClose }: { onClose: () => void }) {
 		apiFetch<{ items: SentNoticeItem[] }>('/api/admin/notices', { method: 'POST' })
 			.then((r) => setItems(r.items))
 			.catch((e) => setError(e instanceof ApiError ? e.message : '読み込めませんでした'))
+		apiFetch<{ seen: NoticeSeenMap }>('/api/admin/notices/seen', { method: 'POST' })
+			.then((r) => setSeen(r.seen))
+			.catch(() => {})
 	}, [])
+
+	// お知らせごとの閲覧状況。「見た」＝その人の seenAt が、お知らせの作成日時以降（ここまで見た、の記録が、そのお知らせに届いている）
+	const statusOf = (n: SentNoticeItem) => {
+		if (!seen) return null
+		const targets = n.audience === 'all' ? (users ?? []).map((u) => u.id) : n.targetIds
+		const read = targets.filter((id) => !!seen[id] && seen[id] >= n.createdAt)
+		const unread = targets.filter((id) => !read.includes(id))
+		return { read, unread }
+	}
+	const names = (ids: string[]) => (ids.length === 0 ? 'なし' : ids.map((id) => nameOf.get(id) ?? id).join('、'))
 
 	const remove = async (n: SentNoticeItem) => {
 		if (!(await AppDialog.confirm('このお知らせを削除しますか？\n受け取った人の履歴からも、消えます。', { danger: true, okText: '削除する' }))) return
@@ -177,6 +191,21 @@ export function SentNoticesModal({ onClose }: { onClose: () => void }) {
 		} catch (e) {
 			await AppDialog.alert(e instanceof ApiError ? e.message : '削除できませんでした')
 		}
+	}
+
+	const statusView = (n: SentNoticeItem) => {
+		const st = statusOf(n)
+		if (!st) return null
+		const total = st.read.length + st.unread.length
+		return (
+			<details style={{ margin: '0.3rem 0' }}>
+				<summary>
+					閲覧済み {st.read.length} / {total}人
+				</summary>
+				<p className="muted">閲覧済み：{names(st.read)}</p>
+				<p className="muted">未閲覧：{names(st.unread)}</p>
+			</details>
+		)
 	}
 
 	const target = (n: SentNoticeItem) => (n.audience === 'all' ? '全員' : n.targetIds.map((id) => nameOf.get(id) ?? id).join('、'))
@@ -193,6 +222,7 @@ export function SentNoticesModal({ onClose }: { onClose: () => void }) {
 						item={n}
 						extra={
 							<>
+								{statusView(n)}
 								<p className="muted">{n.updateButton ? '［更新ボタンつき］ ' : ''}宛先：{target(n)}{n.audience === 'some' ? `（${n.targetIds.length}人）` : ''}</p>
 								<button className="btn small" onClick={() => remove(n)}>
 									削除

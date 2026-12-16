@@ -6,7 +6,9 @@ import { adminCleanup, runDailyCleanup } from './cron'
 import { listFeedback, submitFeedback } from './feedback'
 import { uploadImage, uploadSessionImage } from './images'
 import { sendMessage } from './messages'
-import { deleteNotice, listNotices, listSentNotices, markNoticesSeen, sendNotice } from './notices'
+import { getGuestPref, setGuestPref } from './guestPref'
+import { guestCreateRequest, guestRequestStatus, guestTutors, guestUploadImage, listGuestRequestsForMe, respondGuestRequest } from './guestRequests'
+import { deleteNotice, listNoticeSeen, listNotices, listSentNotices, markNoticesSeen, sendNotice } from './notices'
 import { pushConfig } from './push'
 import { createBoard, deleteBoard, getMemoForAdmin, getOwnMemo, deleteBoardMessage, issueBoardsToken, renameBoard, sendBoardMessage, uploadBoardImage } from './boards'
 import { createRoom, deleteRoom, issueRoomBoardToken, leaveRoom, respondToInvite, sendRoomMessage, uploadRoomImage } from './rooms'
@@ -66,15 +68,25 @@ const router = AutoRouter<IRequest, [env: Env, ctx: ExecutionContext]>({
 		return error(500, 'Internal error')
 	},
 })
+	// ---- ログイン不要（未ログインの人からの依頼）。1日の上限は、guestRequests.ts の中で見る ----
+	.post('/api/guest/tutors', (request, env, ctx) => guestTutors(request, env, null, ctx))
+	.post('/api/guest/images', guestUploadImage)
+	.post('/api/guest/requests', guestCreateRequest)
+	.post('/api/guest/requests/status', guestRequestStatus)
+	.post('/api/guest-requests', authed(listGuestRequestsForMe))
+	.post('/api/guest-requests/:id/respond', authed(respondGuestRequest))
 	.post('/api/images', authed(uploadImage))
 	.post('/api/admin/cleanup', authed(adminCleanup))
 	.post('/api/admin/feedback', authed(listFeedback))
 	.post('/api/admin/notices', authed(listSentNotices))
+	.post('/api/admin/notices/seen', authed(listNoticeSeen))
 	.post('/api/admin/notices/send', authed(sendNotice))
 	.post('/api/admin/notices/:id/delete', authed(deleteNotice))
 	.post('/api/notices', authed(listNotices))
 	.post('/api/notices/seen', authed(markNoticesSeen))
 	.post('/api/feedback', authed(submitFeedback))
+	.post('/api/guest-pref', authed(getGuestPref))
+	.post('/api/guest-pref/set', authed(setGuestPref))
 	.post('/api/memo', authed(getOwnMemo))
 	.post('/api/admin/memo', authed(getMemoForAdmin))
 	.post('/api/boards', authed(createBoard))

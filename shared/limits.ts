@@ -34,6 +34,15 @@ export const LIMITS = {
 	feedbackMaxChars: 500,
 	feedbackRateLimit: { max: 5, windowSeconds: 3600 }, // 1人が、1時間に送れる件数
 
+	// 未ログインの人からの依頼（teach_guest_requests）。荒らし対策は、「1日の上限」だけ（全体と、同じIPアドレス）
+	guestDailyRequestsGlobal: 30, // 全体で、1日に受け付ける依頼の数（日本時間の0時に、リセット）
+	guestDailyRequestsPerIp: 3, // 同じIPアドレスから、1日に送れる依頼の数
+	guestDailyImagesGlobal: 90, // 全体で、1日にアップロードできる画像の数
+	guestDailyImagesPerIp: 9, // 同じIPアドレスから、1日にアップロードできる画像の数
+	guestRequestTtlHours: 24, // 承諾されないまま、期限切れになるまでの時間
+	maxPendingGuestRequestsPerTutor: 5, // 1人の相手に、同時に溜められる、未ログインの依頼の数
+	guestNameMaxChars: 20, // 呼び名
+
 	// お知らせ（管理者 → 利用者）
 	noticeTitleMaxChars: 30, // 件名（省略可）
 	noticeMaxChars: 1000, // 本文
