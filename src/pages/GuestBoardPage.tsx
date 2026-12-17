@@ -4,13 +4,13 @@ import { ApiError } from '../api'
 import { GuestBoard } from '../components/Board'
 import { FullScreen } from '../components/FullScreen'
 import { LoadingOverlay } from '../components/LoadingOverlay'
-import { guestFetch, loadSavedGuestRequest } from '../lib/guestApi'
+import { guestFetch, loadSavedGuestRequests } from '../lib/guestApi'
 
 const GUEST_COLOR = '#1e9e8f' // 依頼した側の色（サイトの配色のメインカラー）
 
 /** 未ログインの人が、承諾された依頼のボードを使う画面。チャットも通話もない（ボードだけ）。 */
-export function GuestBoardPage({ onBack, onLogin }: { onBack: () => void; onLogin: () => void }) {
-	const saved = loadSavedGuestRequest()
+export function GuestBoardPage({ requestId, onBack, onLogin }: { requestId: string; onBack: () => void; onLogin: () => void }) {
+	const saved = loadSavedGuestRequests().find((r) => r.id === requestId) ?? null
 	const [view, setView] = useState<GuestRequestView | null>(null)
 	const [error, setError] = useState<string | null>(null)
 	const [ready, setReady] = useState(false)

@@ -21,21 +21,32 @@ export async function guestFetch<T>(path: string, init: RequestInit = {}): Promi
 }
 
 // 送った依頼の「id」と「合言葉（key）」は、この端末のブラウザにだけ残す（あとから、状況を見るため）。
+// 複数の依頼を、新しい順に、最大10件まで残す（最初の版は、1件だけ保存していた。その形式も、読める）。
 const STORE_KEY = 'teach_guest_request_v1'
+const MAX_SAVED = 10
 export type SavedGuestRequest = { id: string; key: string }
 
-export function loadSavedGuestRequest(): SavedGuestRequest | null {
+const valid = (v: unknown): v is SavedGuestRequest => !!v && typeof (v as SavedGuestRequest).id === 'string' && typeof (v as SavedGuestRequest).key === 'string'
+
+export function loadSavedGuestRequests(): SavedGuestRequest[] {
 	try {
-		const v = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null') as SavedGuestRequest | null
-		return v && typeof v.id === 'string' && typeof v.key === 'string' ? v : null
+		const raw = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null') as unknown
+		if (Array.isArray(raw)) return raw.filter(valid)
+		return valid(raw) ? [raw] : [] // 古い形式（1件だけ）
 	} catch {
-		return null
+		return []
 	}
 }
-export function saveGuestRequest(v: SavedGuestRequest) {
+function write(list: SavedGuestRequest[]) {
 	try {
-		localStorage.setItem(STORE_KEY, JSON.stringify(v))
+		localStorage.setItem(STORE_KEY, JSON.stringify(list.slice(0, MAX_SAVED)))
 	} catch {
 		// 保存できない端末では、状況を、あとから見られない
 	}
+}
+export function saveGuestRequest(v: SavedGuestRequest) {
+	write([v, ...loadSavedGuestRequests().filter((x) => x.id !== v.id)])
+}
+export function removeSavedGuestRequest(id: string) {
+	write(loadSavedGuestRequests().filter((x) => x.id !== id))
 }

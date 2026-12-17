@@ -16,7 +16,7 @@ import { useNoticeAlerts } from './lib/notices'
 import { useLoadGuestPref } from './lib/guestPref'
 import { GuestPrefModal } from './components/GuestPrefModal'
 import { GuestRequestModal, GuestStatusModal } from './components/GuestRequestModals'
-import { loadSavedGuestRequest } from './lib/guestApi'
+import { loadSavedGuestRequests } from './lib/guestApi'
 import { GuestBoardPage } from './pages/GuestBoardPage'
 import { GuestSessionPage } from './pages/GuestSessionPage'
 import { TrialBoard } from './pages/TrialBoard'
@@ -47,20 +47,24 @@ function Recorder() {
 function GuestFlow() {
 	const [stage, setStage] = useState<'ask' | 'notice' | 'board' | 'request' | 'status' | 'guestboard'>('ask')
 	const [loginOpen, setLoginOpen] = useState(false)
+	const [boardRequestId, setBoardRequestId] = useState<string | null>(null) // ボードを開く依頼
 
 	return (
 		<>
-			{stage === 'board' ? <TrialBoard onLogin={() => setLoginOpen(true)} /> : stage === 'guestboard' ? <GuestBoardPage onBack={() => setStage('status')} onLogin={() => setLoginOpen(true)} /> : <div className="entry-bg" />}
+			{stage === 'board' ? <TrialBoard onLogin={() => setLoginOpen(true)} /> : stage === 'guestboard' && boardRequestId ? <GuestBoardPage requestId={boardRequestId} onBack={() => setStage('status')} onLogin={() => setLoginOpen(true)} /> : <div className="entry-bg" />}
 			{!loginOpen && stage === 'ask' && (
 				<GuestEntryModal
 					onGuest={() => setStage('notice')}
 					onLogin={() => setLoginOpen(true)}
 					onRequest={() => setStage('request')}
-					onStatus={loadSavedGuestRequest() ? () => setStage('status') : undefined}
+					onStatus={loadSavedGuestRequests().length > 0 ? () => setStage('status') : undefined}
 				/>
 			)}
 			{!loginOpen && stage === 'request' && <GuestRequestModal onClose={() => setStage('ask')} onSent={() => setStage('status')} />}
-			{!loginOpen && stage === 'status' && <GuestStatusModal onClose={() => setStage('ask')} onNew={() => setStage('request')} onOpenBoard={() => setStage('guestboard')} />}
+			{!loginOpen && stage === 'status' && <GuestStatusModal onClose={() => setStage('ask')} onNew={() => setStage('request')} onOpenBoard={(id) => {
+					setBoardRequestId(id)
+					setStage('guestboard')
+				}} />}
 			{!loginOpen && stage === 'notice' && <GuestNoticeModal onStart={() => setStage('board')} />}
 			{loginOpen && <LoginModal onClose={() => setLoginOpen(false)} />}
 		</>

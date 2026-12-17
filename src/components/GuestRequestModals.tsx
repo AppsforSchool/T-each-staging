@@ -1,14 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { LIMITS } from '../../shared/limits'
 import type { GuestRequestView, GuestTutor } from '../../shared/types'
 import { ApiError } from '../api'
-import { guestFetch, loadSavedGuestRequest, saveGuestRequest } from '../lib/guestApi'
+import { guestFetch, loadSavedGuestRequests, removeSavedGuestRequest, saveGuestRequest, type SavedGuestRequest } from '../lib/guestApi'
 import { prepareImage } from '../lib/image'
 import { Modal } from './Modal'
 
 const json = (body: unknown): RequestInit => ({ headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 const msg = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback)
 const fmt = (iso: string) => new Date(iso).toLocaleString('ja-JP', { dateStyle: 'short', timeStyle: 'short' })
+
+const MAX_SAVED_SHOWN = 10
 
 type Picked = { file: File; preview: string }
 
@@ -158,66 +160,92 @@ export function GuestRequestModal({ onClose, onSent }: { onClose: () => void; on
 	)
 }
 
-/** 送った依頼の状況。10秒おきに、確認する。 */
-export function GuestStatusModal({ onClose, onNew, onOpenBoard }: { onClose: () => void; onNew: () => void; onOpenBoard: () => void }) {
-	const [view, setView] = useState<GuestRequestView | null>(null)
-	const [error, setError] = useState<string | null>(null)
+type Row = { saved: SavedGuestRequest; view: GuestRequestView | null }
 
-	useEffect(() => {
-		const saved = loadSavedGuestRequest()
-		if (!saved) {
-			setError('送った依頼の記録が、この端末に見つかりません')
-			return
-		}
-		let alive = true
-		const load = () =>
-			guestFetch<GuestRequestView>('/api/guest/requests/status', json(saved))
-				.then((r) => alive && (setView(r), setError(null)))
-				.catch((e) => alive && setError(msg(e, '状況を読み込めませんでした')))
-		void load()
-		const t = setInterval(() => document.visibilityState === 'visible' && void load(), 10_000)
-		return () => {
-			alive = false
-			clearInterval(t)
-		}
+/** 送った依頼の一覧と、それぞれの状況（この端末から送った、最大10件）。10秒おきに、確認する。 */
+export function GuestStatusModal({ onClose, onNew, onOpenBoard }: { onClose: () => void; onNew: () => void; onOpenBoard: (id: string) => void }) {
+	const [rows, setRows] = useState<Row[] | null>(null)
+
+	const load = useCallback(async () => {
+		const list = loadSavedGuestRequests()
+		const next = await Promise.all(
+			list.map(async (saved): Promise<Row> => {
+				try {
+					return { saved, view: await guestFetch<GuestRequestView>('/api/guest/requests/status', json(saved)) }
+				} catch {
+					return { saved, view: null } // 確認できない（期限が過ぎて、削除された場合など）
+				}
+			})
+		)
+		setRows(next)
 	}, [])
 
-	const body = () => {
-		if (!view) return null
-		switch (view.status) {
+	useEffect(() => {
+		void load()
+		const t = setInterval(() => document.visibilityState === 'visible' && void load(), 10_000)
+		return () => clearInterval(t)
+	}, [load])
+
+	const remove = (id: string) => {
+		removeSavedGuestRequest(id)
+		setRows((cur) => cur?.filter((r) => r.saved.id !== id) ?? null)
+	}
+
+	const statusText = (v: GuestRequestView) => {
+		switch (v.status) {
 			case 'requested':
-				return <p>{view.tutorName}さんの返事を、待っています。（{fmt(view.expiresAt)} まで）<br />このページを閉じても、この端末のブラウザには、記録が残ります。</p>
+				return `返事を待っています（${fmt(v.expiresAt)} まで）`
 			case 'approved':
-				return view.boardOpen ? (
-					<p>
-						{view.tutorName}さんが、依頼を<b>承諾</b>しました。<br />ホワイトボードで、一緒に学べます。（{view.boardExpiresAt ? fmt(view.boardExpiresAt) : ''} まで）
-					</p>
-				) : (
-					<p>{view.tutorName}さんが、依頼を承諾しました。ボードを使える期間は、終わりました。</p>
-				)
+				return v.boardOpen ? `承諾されました。ボードを使えます（${v.boardExpiresAt ? fmt(v.boardExpiresAt) : ''} まで）` : '承諾されました（ボードを使える期間は、終わりました）'
 			case 'declined':
-				return <p>{view.tutorName}さんは、今回は、依頼を受けられませんでした。別の人に、依頼を送れます。</p>
+				return '今回は、受けてもらえませんでした'
 			case 'expired':
-				return <p>返事がないまま、期限が切れました。もう一度、依頼を送れます。</p>
+				return '返事がないまま、期限が切れました'
 		}
 	}
 
 	return (
 		<Modal title="送った依頼の状況" onClose={onClose}>
 			<div className="modal-body">
-				{error && <p className="error">{error}</p>}
-				{!error && !view && <p className="muted">読み込み中…</p>}
-				{body()}
-				{view?.status === 'approved' && view.boardOpen && (
-					<button className="btn" onClick={onOpenBoard}>
-						ボードを開く
-					</button>
-				)}
-				{view && view.status !== 'requested' && (
-					<button className="btn" onClick={onNew}>
-						新しい依頼を送る
-					</button>
-				)}
+				<p className="muted">この端末から送った依頼です（新しい順・最大{MAX_SAVED_SHOWN}件）。ブラウザのデータを消すと、ここには出なくなります。</p>
+				{rows === null && <p className="muted">読み込み中…</p>}
+				{rows && rows.length === 0 && <p className="muted">送った依頼は、ありません。</p>}
+				{rows?.map(({ saved, view }) => (
+					<div key={saved.id} className="feedback-row">
+						{view ? (
+							<>
+								<div className="feedback-head">
+									<b>{view.tutorName}さんへ</b>
+									<span className="muted feedback-time">{fmt(view.createdAt)}</span>
+								</div>
+								<p className="muted">{view.summary}</p>
+								<p>{statusText(view)}</p>
+								<div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+									{view.status === 'approved' && view.boardOpen && (
+										<button className="btn small" onClick={() => onOpenBoard(saved.id)}>
+											ボードを開く
+										</button>
+									)}
+									{view.status !== 'requested' && (
+										<button className="btn ghost small" onClick={() => remove(saved.id)}>
+											一覧から消す
+										</button>
+									)}
+								</div>
+							</>
+						) : (
+							<>
+								<p className="muted">この依頼の状況を確認できません（期限が過ぎて、削除された可能性があります）。</p>
+								<button className="btn ghost small" onClick={() => remove(saved.id)}>
+									一覧から消す
+								</button>
+							</>
+						)}
+					</div>
+				))}
+				<button className="btn" onClick={onNew}>
+					新しい依頼を送る
+				</button>
 				<button className="btn ghost" onClick={onClose}>
 					閉じる
 				</button>

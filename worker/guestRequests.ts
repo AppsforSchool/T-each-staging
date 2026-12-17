@@ -1,7 +1,7 @@
 import type { IRequest } from 'itty-router'
 import { LIMITS } from '../shared/limits'
 import type { GuestActiveForTutor, GuestRequestForTutor, GuestRequestStatus, GuestRequestView, GuestTutor } from '../shared/types'
-import { type BoardEnv, deleteBoardData } from './board'
+import { type BoardEnv, deleteBoardData, ensureBoard } from './board'
 import { signBoardToken } from './boardToken'
 import type { FsData, FsDoc, FsEnv } from './firestore'
 import { fsBatch, fsGet, fsQuery } from './firestore'
@@ -15,7 +15,7 @@ import { checkImageFile, imgbbUpload, readImageFile, type ImgEnv } from './image
 //   依頼を送った人は、送信時に渡される「合言葉（key）」を持っていて、それで、自分の依頼の状況だけを見られる（Worker側には、合言葉の「ハッシュ」だけを保存する）。
 //   荒らし対策は、「1日の上限」だけ（全体＋同じIPアドレス）。ボット判定（Turnstileなど）は、使わない。
 
-type GuestEnv = ImgEnv & { BOARD_TOKEN_SECRET: string }
+type GuestEnv = ImgEnv & BoardEnv
 
 const hex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
 const sha256 = async (s: string) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))
@@ -224,7 +224,19 @@ async function findByKey(env: FsEnv, id: unknown, key: unknown): Promise<FsDoc |
 
 const closed = () => fail(410, 'board_closed', 'このボードは、使える期間が終わりました')
 
+/** ボードに、問題文と画像を、初期配置する（一度だけ。何度呼んでも、同じ結果）。承諾の処理と、トークン発行のとき（補修）に呼ぶ。 */
+async function ensureGuestBoard(env: BoardEnv, id: string, d: FsData): Promise<void> {
+	await ensureBoard(env, id, {
+		source: { text: str(d.text), comment: str(d.comment), imageUrls: Array.isArray(d.imageUrls) ? d.imageUrls.filter((x): x is string => typeof x === 'string') : [] },
+	})
+}
+
 async function boardTokenFor(env: GuestEnv, doc: FsDoc, userId: string): Promise<Response> {
+	try {
+		await ensureGuestBoard(env, doc.id, doc.data)
+	} catch (e) {
+		console.error('ensureGuestBoard failed', e) // 失敗しても、ボードにはつなげる（次の接続で、やり直す）
+	}
 	const exp = Math.floor(Date.now() / 1000) + BOARD_TOKEN_SECONDS
 	const token = await signBoardToken({ roomId: doc.id, userId, readonly: false, exp }, env.BOARD_TOKEN_SECRET)
 	return Response.json({ token, readonly: false, expiresIn: BOARD_TOKEN_SECONDS })
@@ -315,6 +327,7 @@ export async function guestRequestStatus(request: IRequest, env: GuestEnv): Prom
 		status: effectiveStatus(doc.data),
 		tutorName: str(tutor?.data.name) || '相手',
 		guestName: str(doc.data.guestName) || 'ゲスト',
+		summary: str(doc.data.text).trim().replace(/\s+/g, ' ').slice(0, 30) || '（画像のみ）',
 		createdAt: iso(doc.data.createdAt),
 		expiresAt: iso(doc.data.expiresAt),
 		boardOpen: isBoardOpen(doc.data),
@@ -346,7 +359,7 @@ export async function listGuestRequestsForMe(_request: IRequest, env: FsEnv, who
 }
 
 /** POST /api/guest-requests/:id/respond — { accept: boolean }。承諾か、断る。承諾すると、ボードのIDを決める（ゲストのボードは、次の段階で使う）。 */
-export async function respondGuestRequest(request: IRequest, env: FsEnv, who: { userId: string }): Promise<Response> {
+export async function respondGuestRequest(request: IRequest, env: GuestEnv, who: { userId: string }): Promise<Response> {
 	const id = String(request.params.id ?? '')
 	const body = (await request.json().catch(() => ({}))) as { accept?: unknown }
 	if (!UUID.test(id) || typeof body.accept !== 'boolean') return fail(400, 'bad_request', '指定が正しくありません')
@@ -362,6 +375,13 @@ export async function respondGuestRequest(request: IRequest, env: FsEnv, who: { 
 			ifUpdateTime: doc.updateTime, // 同時に、別の操作が入ったときは、失敗させる
 		},
 	])
+	if (body.accept) {
+		try {
+			await ensureGuestBoard(env, id, doc.data) // 承諾の時点で、問題文と画像を、ボードに配置する
+		} catch (e) {
+			console.error('ensureGuestBoard failed', e) // 失敗しても、承諾は済んでいる。ボードを開くときに、やり直す
+		}
+	}
 	return Response.json({ ok: true })
 }
 

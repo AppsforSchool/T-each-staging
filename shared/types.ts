@@ -215,6 +215,7 @@ export type GuestRequestView = {
 	status: GuestRequestStatus
 	tutorName: string
 	guestName: string // 依頼に書いた呼び名（ボードのカーソルに出す）
+	summary: string // 問題文の、最初の30文字（複数の依頼を見分けるため）
 	createdAt: string
 	expiresAt: string
 	/** 承諾されていて、ボードを使える期間内か */
