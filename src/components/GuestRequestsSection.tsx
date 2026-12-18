@@ -3,13 +3,17 @@ import { useNavigate } from 'react-router-dom'
 import type { GuestActiveForTutor, GuestRequestForTutor } from '../../shared/types'
 import { ApiError, apiFetch } from '../api'
 import { AppDialog } from '../lib/appDialog'
+import { SegmentedTabs } from './SegmentedTabs'
 
-/** 外部（ログインしていない人）からの依頼。ホームの「依頼」タブの上に出す。未対応のものがなければ、何も出ない。30秒おきに確認する。 */
+type Tab = 'active' | 'pending'
+
+/** ログインしていない人からの依頼（ホームの「依頼」タブの上）。「進行中」（承諾したボード）と「承認待ち」（未対応の依頼）の2つのタブ。どちらも空なら、何も出ない。30秒おきに確認する。 */
 export function GuestRequestsSection() {
 	const navigate = useNavigate()
 	const [items, setItems] = useState<GuestRequestForTutor[]>([])
 	const [active, setActive] = useState<GuestActiveForTutor[]>([])
 	const [busyId, setBusyId] = useState<string | null>(null)
+	const [tab, setTab] = useState<Tab | null>(null) // 自分で選んだタブ（選ぶまでは、状況に応じて自動で決める）
 
 	const load = useCallback(() => {
 		apiFetch<{ items: GuestRequestForTutor[]; active: GuestActiveForTutor[] }>('/api/guest-requests', { method: 'POST' })
@@ -40,8 +44,9 @@ export function GuestRequestsSection() {
 			})
 			setItems((cur) => cur.filter((x) => x.id !== it.id))
 			if (accept) {
-				load() // 承諾したら、「進行中のボード」に出す
-				await AppDialog.alert('承諾しました。「進行中のボード」から、ボードを開けます。')
+				load() // 承諾したら、「進行中」に出す
+				setTab('active')
+				await AppDialog.alert('承諾しました。「進行中」のタブから、ボードを開けます。')
 			}
 		} catch (e) {
 			await AppDialog.alert(e instanceof ApiError ? e.message : '送信できませんでした')
@@ -53,13 +58,27 @@ export function GuestRequestsSection() {
 
 	if (items.length === 0 && active.length === 0) return null
 	const fmt = (iso: string) => new Date(iso).toLocaleString('ja-JP', { dateStyle: 'short', timeStyle: 'short' })
+	// 開いた直後は、対応が必要な「承認待ち」があれば、そちらを出す（自分で選んだあとは、その選択を優先）
+	const shown: Tab = tab ?? (items.length > 0 ? 'pending' : 'active')
 	return (
 		<section className="card">
-			{active.length > 0 && (
+			<p>
+				<b>ログインしていない人からの依頼</b>
+			</p>
+			<div style={{ margin: '0.5rem 0' }}>
+				<SegmentedTabs
+					items={[
+						{ id: 'active', label: `進行中（${active.length}）` },
+						{ id: 'pending', label: `承認待ち（${items.length}）`, badge: items.length > 0 }, // 対応が必要なので、赤い丸
+					]}
+					active={shown}
+					onChange={setTab}
+				/>
+			</div>
+
+			{shown === 'active' && (
 				<>
-					<p>
-						<b>進行中のボード</b> <span className="muted">（ログインしていない人との、ボード）</span>
-					</p>
+					{active.length === 0 && <p className="muted">進行中のボードは、ありません。</p>}
 					{active.map((a) => (
 						<div key={a.id} className="user-row clickable" role="button" tabIndex={0} onClick={() => navigate(`/g/${a.id}`)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && navigate(`/g/${a.id}`)}>
 							<div className="user-row-text" style={{ flex: 1 }}>
@@ -73,38 +92,39 @@ export function GuestRequestsSection() {
 					))}
 				</>
 			)}
-			{items.length > 0 && (
-			<p>
-				<b>外部からの依頼</b> <span className="muted">（ログインしていない人から・{items.length}件）</span>
-			</p>
-			)}
-			{items.map((it) => (
-				<div key={it.id} className="feedback-row">
-					<div className="feedback-head">
-						<b>{it.guestName}</b>
-						<span className="muted feedback-time">{new Date(it.createdAt).toLocaleString('ja-JP', { dateStyle: 'short', timeStyle: 'short' })}</span>
-					</div>
-					{it.text && <p className="pre feedback-text">{it.text}</p>}
-					{it.imageUrls.length > 0 && (
-						<div className="thumbs">
-							{it.imageUrls.map((u) => (
-								<a key={u} className="thumb" href={u} target="_blank" rel="noreferrer">
-									<img src={u} alt="" />
-								</a>
-							))}
+
+			{shown === 'pending' && (
+				<>
+					{items.length === 0 && <p className="muted">承認待ちの依頼は、ありません。</p>}
+					{items.map((it) => (
+						<div key={it.id} className="feedback-row">
+							<div className="feedback-head">
+								<b>{it.guestName}</b>
+								<span className="muted feedback-time">{fmt(it.createdAt)}</span>
+							</div>
+							{it.text && <p className="pre feedback-text">{it.text}</p>}
+							{it.imageUrls.length > 0 && (
+								<div className="thumbs">
+									{it.imageUrls.map((u) => (
+										<a key={u} className="thumb" href={u} target="_blank" rel="noreferrer">
+											<img src={u} alt="" />
+										</a>
+									))}
+								</div>
+							)}
+							{it.comment && <p className="muted pre">コメント：{it.comment}</p>}
+							<div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.4rem' }}>
+								<button className="btn small" onClick={() => respond(it, true)} disabled={busyId === it.id}>
+									承諾する
+								</button>
+								<button className="btn ghost small" onClick={() => respond(it, false)} disabled={busyId === it.id}>
+									断る
+								</button>
+							</div>
 						</div>
-					)}
-					{it.comment && <p className="muted pre">コメント：{it.comment}</p>}
-					<div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.4rem' }}>
-						<button className="btn small" onClick={() => respond(it, true)} disabled={busyId === it.id}>
-							承諾する
-						</button>
-						<button className="btn ghost small" onClick={() => respond(it, false)} disabled={busyId === it.id}>
-							断る
-						</button>
-					</div>
-				</div>
-			))}
+					))}
+				</>
+			)}
 		</section>
 	)
 }
