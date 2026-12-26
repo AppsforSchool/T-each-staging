@@ -5,6 +5,7 @@ import { FeedbackModal } from './FeedbackModals'
 import { ViewAsBanner } from './ViewAsParts'
 import { useViewOnly } from '../lib/viewAs'
 import { CallBar } from './CallOverlay'
+import { GroupCallBar } from './GroupCallUi'
 
 export function Logo() {
 	return (
@@ -46,6 +47,7 @@ export function Header({ guest = false, onLogin }: { guest?: boolean; onLogin?: 
 		</header>
 		{!guest && <ViewAsBanner />}
 		{!guest && <CallBar />}
+		{!guest && <GroupCallBar />}
 		{feedbackOpen && <FeedbackModal onClose={() => setFeedbackOpen(false)} />}
 		</div>
 	)

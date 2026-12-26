@@ -122,6 +122,19 @@ export type SessionSecrets = {
 
 export type RoomType = 'direct' | 'group'
 
+/** グループ通話の参加者。joinId は、参加のたびに新しくなる（入り直した人の、古い接続と混ざらないようにするため） */
+export type GroupCallParticipant<T = Date> = { userId: string; joinId: string; joinedAt: T; lastPingAt: T }
+
+/** グループの通話の状態（teach_rooms/{roomId}.call）。Workerだけが書く。参加者が全員いなくなると、endedAt が入る。
+ *  参加者の画面は、30秒おきに lastPingAt を更新する。90秒以上止まった参加者は、いなくなったものとして扱う。 */
+export type GroupCallState<T = Date> = {
+	id: string
+	startedBy: string
+	startedAt: T
+	endedAt: T | null
+	participants: GroupCallParticipant<T>[]
+}
+
 /** teach_rooms/{roomId} — 書き込みはWorkerだけ（画面が書けるのは、自分の既読時刻 lastRead と、活動時刻だけ）。 */
 export type RoomDoc<T = Date> = {
 	type: RoomType
@@ -141,6 +154,8 @@ export type RoomDoc<T = Date> = {
 	lastMessageBy: string | null
 	/** 自分の既読時刻（ユーザーID → 時刻）。本人だけが、自分の分を、現在時刻にできる */
 	lastRead: Record<string, T>
+	/** グループの通話の状態。一度も通話していないルームには無い（null として扱う） */
+	call?: GroupCallState<T> | null
 }
 
 // ===================================================================================

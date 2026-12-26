@@ -27,15 +27,36 @@ function toItem(r: FsDoc): NoticeItem {
 
 const newestFirst = <T extends { createdAt: string }>(a: T, b: T) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0)
 
+// 「全員」宛ての一覧は、全員に共通。利用者ごとに毎回読むと、Firestoreの読み取りが増えるため、60秒だけ使い回す（送信・削除のときは、捨てる）。
+const ALL_CACHE_KEY = () => new Request('https://t-each.invalid/notices-all')
+
+async function noticesForAll(env: FsEnv): Promise<NoticeItem[]> {
+	try {
+		const hit = await caches.default.match(ALL_CACHE_KEY())
+		if (hit) return (await hit.json()) as NoticeItem[]
+	} catch {
+		// キャッシュが使えない環境では、そのまま読む
+	}
+	const items = (await fsQuery(env, 'teach_notices', [['audience', 'all']], LIMITS.noticeListMax)).map(toItem)
+	try {
+		await caches.default.put(ALL_CACHE_KEY(), new Response(JSON.stringify(items), { headers: { 'Cache-Control': 'max-age=60' } }))
+	} catch {
+		// 同上
+	}
+	return items
+}
+const dropAllCache = () => caches.default.delete(ALL_CACHE_KEY()).catch(() => false)
+
 /** POST /api/notices — 自分が受け取ったお知らせの一覧（新しい順）と、「見た」記録 */
 export async function listNotices(_request: IRequest, env: FsEnv, who: { userId: string }): Promise<Response> {
 	const [forAll, forMe, seen] = await Promise.all([
-		fsQuery(env, 'teach_notices', [['audience', 'all']], LIMITS.noticeListMax),
+		noticesForAll(env),
 		fsQuery(env, 'teach_notices', [['targetIds', who.userId, 'ARRAY_CONTAINS']], LIMITS.noticeListMax),
 		fsGet(env, `teach_notice_seen/${who.userId}`),
 	])
 	const byId = new Map<string, NoticeItem>()
-	for (const r of [...forAll, ...forMe]) byId.set(r.id, toItem(r))
+	for (const it of forAll) byId.set(it.id, it)
+	for (const r of forMe) byId.set(r.id, toItem(r))
 	const items = [...byId.values()].sort(newestFirst).slice(0, LIMITS.noticeListMax)
 	const seenAt = seen ? iso(seen.data.seenAt) || null : null
 	return Response.json({ items, seenAt } satisfies NoticeListResult)
@@ -88,6 +109,7 @@ export async function sendNotice(request: IRequest, env: FsEnv, who: { userId: s
 			data: { title, text, audience, targetIds, updateButton: body.updateButton === true, createdBy: who.userId, createdAt: new Date(nowMs) },
 		},
 	])
+	await dropAllCache()
 	return Response.json({ ok: true }, { status: 201 })
 }
 
@@ -112,6 +134,7 @@ export async function deleteNotice(request: IRequest, env: FsEnv, who: { userId:
 	const id = String(request.params.id ?? '')
 	if (!/^[0-9]{13}-[0-9a-f]{8}$/.test(id)) return fail(400, 'bad_request', 'IDが正しくありません')
 	await fsDelete(env, `teach_notices/${id}`)
+	await dropAllCache()
 	return Response.json({ ok: true })
 }
 

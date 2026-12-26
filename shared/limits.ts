@@ -44,6 +44,9 @@ export const LIMITS = {
 	guestNameMaxChars: 20, // 呼び名
 	guestBoardTtlHours: 72, // 承諾されてから、未ログインの人が、ボードを使える時間
 
+	// グループ通話（全員が、全員と直接つなぐ方式。音声のみ）
+	groupCallMaxParticipants: 6, // 同時に参加できる人数（1人あたり、最大5本の接続になる）
+
 	// お知らせ（管理者 → 利用者）
 	noticeTitleMaxChars: 30, // 件名（省略可）
 	noticeMaxChars: 1000, // 本文

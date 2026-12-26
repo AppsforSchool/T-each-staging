@@ -2,6 +2,7 @@ import { AutoRouter, error, type IRequest } from 'itty-router'
 import { verifyFirebaseIdToken } from './firebaseAuth'
 import { boardConnect, issueBoardToken } from './board'
 import { callAction, iceServers } from './calls'
+import { groupCallAction } from './groupCalls'
 import { adminCleanup, runDailyCleanup } from './cron'
 import { listFeedback, submitFeedback } from './feedback'
 import { uploadImage, uploadSessionImage } from './images'
@@ -126,6 +127,7 @@ const router = AutoRouter<IRequest, [env: Env, ctx: ExecutionContext]>({
 	.post('/api/ice-servers', authed(iceServers))
 	.post('/api/push-config', authed(pushConfig))
 	.post('/api/sessions/:id/call/:action', authed(callAction))
+	.post('/api/rooms/:id/call/:action', authed(groupCallAction))
 	// ボードの接続は、Firebaseのログインではなく、上のトークンで認証する（WebSocketはヘッダーを付けられないため）
 	.get('/api/board/:id/connect', boardConnect)
 	.post('/api/sessions/:id/:action', authed(sessionAction))

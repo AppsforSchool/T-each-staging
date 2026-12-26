@@ -17,7 +17,9 @@ import type { MessageDoc, SystemKind } from '../../shared/types'
 import { ApiError, apiFetch } from '../api'
 import { useAuth } from '../auth'
 import { db } from '../firebase'
+import { ProfileViewer } from '../lib/profileViewer'
 import { useUser } from '../lib/users'
+import { Avatar } from './Avatar'
 import { Modal } from './Modal'
 import { ProfileTap } from './ProfileTap'
 
@@ -50,28 +52,27 @@ function SystemNote({ m }: { m: MessageDoc<Timestamp> }) {
 	)
 }
 
-/** 「既読した人」の一覧（グループ）。 */
-function ReaderName({ userId }: { userId: string }) {
+/** 既読の人の1行。アイコン＋名前（管理者は管理者の色）。押すと、その人のプロフィールを開く（高校見学の既読の一覧と同じ） */
+function ReaderRow({ userId }: { userId: string }) {
 	const u = useUser(userId)
-	return <li>{u?.name ?? '…'}</li>
+	return (
+		<div className="member-item" onClick={() => ProfileViewer.open(userId)}>
+			<div className="member-left">
+				<Avatar name={u?.name} imageUrl={u?.imageUrl} size="small" />
+				<span className={`member-name ${u?.isAdmin ? 'admin' : ''}`}>{u?.name ?? '読み込み中...'}</span>
+			</div>
+		</div>
+	)
 }
 
-function ReadersModal({ ids, text, onClose }: { ids: string[]; text: string; onClose: () => void }) {
+/** 既読の人の一覧（グループ）。見た目は、高校見学の「既読」と同じ：タイトルは「既読」、本文は、アイコンと名前の一覧だけ。 */
+function ReadersModal({ ids, onClose }: { ids: string[]; onClose: () => void }) {
 	return (
-		<Modal title={`既読した人（${ids.length}人）`} onClose={onClose}>
-			<div className="modal-body">
-				<p className="muted" style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', wordBreak: 'break-word' }}>
-					{text}
-				</p>
-				{ids.length === 0 ? (
-					<p className="muted">まだ、誰も既読にしていません。</p>
-				) : (
-					<ul style={{ paddingLeft: '1.2rem', margin: '0.4rem 0' }}>
-						{ids.map((id) => (
-							<ReaderName key={id} userId={id} />
-						))}
-					</ul>
-				)}
+		<Modal title="既読" onClose={onClose}>
+			<div className="user-list-area">
+				{ids.map((id) => (
+					<ReaderRow key={id} userId={id} />
+				))}
 			</div>
 		</Modal>
 	)
@@ -162,7 +163,7 @@ export function Chat({
 	const [sending, setSending] = useState(false)
 	const [error, setError] = useState<string | null>(null)
 	const [visibleTick, setVisibleTick] = useState(0)
-	const [readersView, setReadersView] = useState<{ text: string; ids: string[] } | null>(null)
+	const [readersView, setReadersView] = useState<{ ids: string[] } | null>(null)
 	const boxRef = useRef<HTMLDivElement>(null)
 	const didInitialScroll = useRef(false)
 	const lastWrite = useRef(0)
@@ -251,7 +252,7 @@ export function Chat({
 							mine={data.senderId === userId}
 							read={!!peerLastRead && peerLastRead.toMillis() >= data.createdAt.toMillis()}
 							readerCount={groupReads && data.senderId === userId ? readersOf(data).length : undefined}
-							onShowReaders={groupReads && data.senderId === userId ? () => setReadersView({ text: data.text, ids: readersOf(data) }) : undefined}
+							onShowReaders={groupReads && data.senderId === userId ? () => setReadersView({ ids: readersOf(data) }) : undefined}
 							onDelete={onDelete ? () => onDelete(id) : undefined}
 						/>
 					)
@@ -283,7 +284,7 @@ export function Chat({
 			) : (
 				<p className="muted chat-readonly">終了しているため、読み取り専用です。書き込むには、セッションを再開してください。</p>
 			)}
-			{readersView && <ReadersModal ids={readersView.ids} text={readersView.text} onClose={() => setReadersView(null)} />}
+			{readersView && <ReadersModal ids={readersView.ids} onClose={() => setReadersView(null)} />}
 		</section>
 	)
 }

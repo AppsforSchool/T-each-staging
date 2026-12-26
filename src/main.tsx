@@ -5,6 +5,7 @@ import { App } from './App'
 import './styles.css'
 import { AuthProvider } from './auth'
 import { CallProvider } from './lib/CallContext'
+import { GroupCallProvider } from './lib/GroupCallContext'
 import { ViewAsProvider } from './lib/viewAs'
 
 createRoot(document.getElementById('root')!).render(
@@ -13,7 +14,9 @@ createRoot(document.getElementById('root')!).render(
 			<AuthProvider>
 				<ViewAsProvider>
 					<CallProvider>
-						<App />
+						<GroupCallProvider>
+							<App />
+						</GroupCallProvider>
 					</CallProvider>
 				</ViewAsProvider>
 			</AuthProvider>

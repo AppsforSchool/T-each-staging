@@ -5,13 +5,18 @@ import {
 	atom,
 	computed,
 	createUserId,
+	DefaultPageMenu,
 	type Editor,
+	PageRecordType,
 	type TLAssetStore,
+	type TLComponents,
 	type TLUserPreferences,
 	type TLUserStore,
 	Tldraw,
 	UserRecordType,
+	useEditor,
 	useTldrawCurrentUser,
+	useValue,
 } from 'tldraw'
 import 'tldraw/tldraw.css'
 import { LIMITS } from '../../shared/limits'
@@ -71,6 +76,107 @@ export function Board({
 	)
 }
 
+// ★ ボードの設定（ダークモード・言語・スナップなど）の保存。
+//   T-eachは、tldrawの利用者設定を、自分で管理している（名前と色を、アプリ側で決めるため）。その状態は、画面を閉じると消えてしまうので、
+//   変更のたびに、ブラウザ（localStorage）に保存し、次に開くときに、復元する。
+//   保存するのは、利用者が変えられる設定だけ。id・名前・色は、アプリ側で決めるので、保存しない（名前はプロフィール、色は役割から決まる）。
+//   保存先は、この端末のこのブラウザ。同じブラウザなら、どのボードを開いても、同じ設定になる。
+const PREFS_KEY = 'teach_tldraw_prefs_v1'
+const PREF_FIELDS = {
+	locale: 'string',
+	animationSpeed: 'number',
+	edgeScrollSpeed: 'number',
+	colorScheme: 'string',
+	inputMode: 'string',
+	areKeyboardShortcutsEnabled: 'boolean',
+	isSnapMode: 'boolean',
+	isWrapMode: 'boolean',
+	isDynamicSizeMode: 'boolean',
+	isPasteAtCursorMode: 'boolean',
+	enhancedA11yMode: 'boolean',
+	isZoomDirectionInverted: 'boolean',
+} as const
+
+/** 設定のうち、保存する項目だけを取り出す（型が合わない値は、捨てる） */
+function pickPrefs(src: unknown): Partial<TLUserPreferences> {
+	const out: Record<string, unknown> = {}
+	if (src && typeof src === 'object') {
+		for (const [k, t] of Object.entries(PREF_FIELDS)) {
+			const v = (src as Record<string, unknown>)[k]
+			if (typeof v === t) out[k] = v
+		}
+	}
+	return out as Partial<TLUserPreferences>
+}
+
+function loadSavedPrefs(): Partial<TLUserPreferences> {
+	try {
+		return pickPrefs(JSON.parse(localStorage.getItem(PREFS_KEY) ?? 'null'))
+	} catch {
+		return {} // 保存領域が使えない・壊れているときは、初期値のまま
+	}
+}
+
+function savePrefs(prefs: TLUserPreferences) {
+	try {
+		localStorage.setItem(PREFS_KEY, JSON.stringify(pickPrefs(prefs)))
+	} catch {
+		// 保存領域が使えない端末では、保存できない（その回の間だけ、有効）
+	}
+}
+
+// ★ 最後に開いていたページの記憶（この端末のこのブラウザだけ）。
+//   ボードごと（種類＋ボードのID）に、最後に開いていたページのIDを、localStorage の1つのキーにまとめて保存する。
+//   ボードを開いたとき、そのページがまだあれば、そのページを開く。なくなっていれば、何もしない（最初のページのまま）。
+//   記憶は、新しく使ったボードから最大200件まで残し、古いものから消える。
+const LAST_PAGE_KEY = 'teach_tldraw_last_page_v1'
+const LAST_PAGE_MAX = 200
+
+function readLastPages(): Record<string, string> {
+	try {
+		const raw = JSON.parse(localStorage.getItem(LAST_PAGE_KEY) ?? 'null') as unknown
+		if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+		const out: Record<string, string> = {}
+		for (const [k, v] of Object.entries(raw)) if (typeof v === 'string') out[k] = v
+		return out
+	} catch {
+		return {}
+	}
+}
+
+function saveLastPage(boardKey: string, pageId: string) {
+	try {
+		const map = readLastPages()
+		delete map[boardKey] // 入れ直して、「新しく使った順」にする
+		map[boardKey] = pageId
+		const entries = Object.entries(map)
+		localStorage.setItem(LAST_PAGE_KEY, JSON.stringify(Object.fromEntries(entries.slice(-LAST_PAGE_MAX))))
+	} catch {
+		// 保存領域が使えない端末では、記憶できない
+	}
+}
+
+// ★ ページメニューの「一覧の高さ」の問題への対策（tldraw 5.5.2）
+//   tldrawは、一覧と「新しいページ」ボタンの間の線をドラッグして決めた高さを、ブラウザ（localStorage の tldraw_page_menu_list_height）に保存する。
+//   保存された高さより、ページが増えると、新しいページが一覧の下に隠れる（スクロールバーも見えない）。保存は、同じサイトのすべてのボードで共通。
+//   そのため、ページの数が変わるたびに、保存された高さを消して、メニューを作り直す＝高さを自動調整に戻す。
+//   （ボードを開いた直後にも、一度、消える。手動で調整した高さは、ページの数が変わるまで、保たれる）
+const PAGE_MENU_HEIGHT_KEY = 'tldraw_page_menu_list_height'
+
+function AutoFitPageMenu() {
+	const editor = useEditor()
+	const pageCount = useValue('pageCount', () => editor.getPages().length, [editor])
+	useMemo(() => {
+		try {
+			localStorage.removeItem(PAGE_MENU_HEIGHT_KEY)
+		} catch {
+			// 保存領域が使えない端末では、何もしない
+		}
+	}, [pageCount])
+	return <DefaultPageMenu key={pageCount} />
+}
+const tldrawComponents: TLComponents = { PageMenu: AutoFitPageMenu }
+
 /**
  * セッションのボード（tldraw sync）。
  * ・接続のたびに（再接続も含めて）、Workerから短命のトークンを取り直す。権限は、トークンの中身でサーバーが決める。
@@ -126,12 +232,18 @@ function BoardInner({
 
 	// カーソルに出す名前と色。tldraw v5 では、useSync に「users（現在の利用者を返す仕組み）」を渡す。
 	// 利用者設定（画面のメニュー）と、同期で他の人に送る情報を、同じものにしておく。
-	const [userPreferences, setUserPreferences] = useState<TLUserPreferences>(() => ({
-		id: userId,
+	const [userPreferences, setUserPreferencesState] = useState<TLUserPreferences>(() => ({
+		locale: 'ja',
+		...loadSavedPrefs(), // 前に変えた設定（保存されていれば）
+		id: userId, // id・名前・色は、アプリ側で決める
 		name: userName,
 		color: cursorColor,
-		locale: 'ja',
 	}))
+	// tldrawの画面で設定が変えられたら、状態を更新して、保存する（tldrawに渡す関数は、変わらないようにしておく）
+	const setUserPreferences = useCallback((prefs: TLUserPreferences) => {
+		setUserPreferencesState(prefs)
+		savePrefs(prefs)
+	}, [])
 	const userPrefsAtom = useRef(atom('userPrefs', userPreferences)).current
 	useEffect(() => {
 		userPrefsAtom.set(userPreferences)
@@ -161,8 +273,29 @@ function BoardInner({
 	// 編集があったら、最終更新時刻を書く（読み取り専用のときは、書かない）
 	const lastWrite = useRef(0)
 	const onMount = useCallback(
-		(editor: Editor) =>
-			editor.store.listen(
+		(editor: Editor) => {
+			// 最後に開いていたページを、復元する（なくなっていれば、最初のページのまま）。そのあと、ページが切り替わるたびに、記憶する
+			const boardKey = `${scope}:${sessionId}`
+			const savedPage = readLastPages()[boardKey]
+			if (savedPage && PageRecordType.isId(savedPage) && savedPage !== editor.getCurrentPageId() && editor.getPage(savedPage)) {
+				editor.setCurrentPage(savedPage)
+			}
+			// 開いたときの表示の大きさ：「コンテンツにもどる」ボタンと同じ（ページ内の図形が、すべて収まる大きさ。拡大は100%まで）。図形がなければ、そのまま
+			const contentBounds = editor.getCurrentPageBounds()
+			if (contentBounds) editor.zoomToBounds(contentBounds, { targetZoom: Math.min(1, editor.getZoomLevel()), immediate: true })
+
+			let lastPageId: string = editor.getCurrentPageId()
+			const stopPage = editor.store.listen(
+				() => {
+					const id = editor.getCurrentPageId()
+					if (id === lastPageId) return
+					lastPageId = id
+					saveLastPage(boardKey, id)
+				},
+				{ scope: 'session' }
+			)
+
+			const stopActivity = editor.store.listen(
 				() => {
 					if (editor.getIsReadonly() || scope === 'guest-requests') return // 未ログインの依頼のボードは、最終更新時刻の記録はしない
 					const now = Date.now()
@@ -171,13 +304,19 @@ function BoardInner({
 					updateDoc(doc(db, scope === 'rooms' ? 'teach_rooms' : scope === 'boards' ? 'teach_boards' : 'teach_sessions', sessionId), { lastActivityAt: serverTimestamp() }).catch(() => {})
 				},
 				{ source: 'user', scope: 'document' }
-			),
+			)
+
+			return () => {
+				stopPage()
+				stopActivity()
+			}
+		},
 		[sessionId, scope]
 	)
 
 	return (
 		<div className="board-wrap">
-			<Tldraw store={store} user={user} licenseKey={TLDRAW_LICENSE_KEY} onMount={onMount} />
+			<Tldraw store={store} user={user} licenseKey={TLDRAW_LICENSE_KEY} onMount={onMount} components={tldrawComponents} />
 			{/* ボードの内容が届くまで（つながるまで）は、ボードの上に「読み込み中…」を出す */}
 			{store.status === 'loading' && (
 				<div className="board-status" role="status">

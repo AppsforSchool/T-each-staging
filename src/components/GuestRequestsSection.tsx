@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import type { GuestActiveForTutor, GuestRequestForTutor } from '../../shared/types'
 import { ApiError, apiFetch } from '../api'
 import { AppDialog } from '../lib/appDialog'
+import { useGuestPref } from '../lib/guestPref'
 import { SegmentedTabs } from './SegmentedTabs'
 
 type Tab = 'active' | 'pending'
@@ -10,6 +11,9 @@ type Tab = 'active' | 'pending'
 /** ログインしていない人からの依頼（ホームの「依頼」タブの上）。「進行中」（承諾したボード）と「承認待ち」（未対応の依頼）の2つのタブ。どちらも空なら、何も出ない。30秒おきに確認する。 */
 export function GuestRequestsSection() {
 	const navigate = useNavigate()
+	const pref = useGuestPref()
+	// 受け付けている人は、新しい依頼を早く知りたいので30秒おき。受け付けていない人は、進行中のボードを確認するだけなので、5分おき（読み取りの回数を抑える）
+	const intervalMs = pref === true ? 30_000 : 300_000
 	const [items, setItems] = useState<GuestRequestForTutor[]>([])
 	const [active, setActive] = useState<GuestActiveForTutor[]>([])
 	const [busyId, setBusyId] = useState<string | null>(null)
@@ -25,9 +29,9 @@ export function GuestRequestsSection() {
 	}, [])
 	useEffect(() => {
 		load()
-		const t = setInterval(() => document.visibilityState === 'visible' && load(), 30_000)
+		const t = setInterval(() => document.visibilityState === 'visible' && load(), intervalMs)
 		return () => clearInterval(t)
-	}, [load])
+	}, [load, intervalMs])
 
 	const respond = async (it: GuestRequestForTutor, accept: boolean) => {
 		const ok = await AppDialog.confirm(accept ? `「${it.guestName}」さんの依頼を、承諾しますか？` : `「${it.guestName}」さんの依頼を、断りますか？`, {

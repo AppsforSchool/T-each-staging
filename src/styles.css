@@ -1517,3 +1517,15 @@ body.no-scroll {
 .chat-bubble.clickable {
 	cursor: pointer;
 }
+
+/* グループ通話：帯の中の、参加者の一覧 */
+.gcall-people {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 10px;
+	font-size: 0.85rem;
+	color: var(--text-muted);
+}
+.gcall-person.warn {
+	color: var(--danger);
+}

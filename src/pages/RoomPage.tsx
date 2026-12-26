@@ -9,6 +9,7 @@ import { useAuth } from '../auth'
 import { Header } from '../components/Header'
 import { ProfileTap } from '../components/ProfileTap'
 import { Board } from '../components/Board'
+import { GroupCallButton } from '../components/GroupCallUi'
 import { Chat } from '../components/Chat'
 import { FullScreen } from '../components/FullScreen'
 import { LoadingOverlay } from '../components/LoadingOverlay'
@@ -183,6 +184,7 @@ export function RoomPage() {
 				</button>
 				<span className="spacer" />
 				{error && <span className="error">{error}</span>}
+				<GroupCallButton room={room} roomId={id!} />
 				<button className="btn small" data-tour="chat-toggle" onClick={() => setChatOpen((o) => !o)}>
 					チャット{!chatOpen && isUnread(room, userId) && <span className="dot" />}
 				</button>

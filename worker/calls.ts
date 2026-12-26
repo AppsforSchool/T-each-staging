@@ -5,6 +5,7 @@ import type { FsData, FsEnv } from './firestore'
 import { notify, type PushEnv } from './push'
 import { fsBatch, fsGet, fsQuery } from './firestore'
 import { fail } from './http'
+import { inLiveGroupCall } from './groupCallState'
 
 // 通話の状態の変更は、すべてここ（Worker）を通す。誰が・どの状態から・何にできるかは、ここ1か所で決める。
 // 接続情報（SDP・ICE候補）は、画面がFirestoreの signals に直接書く（ここでは扱わない。不要になった分の削除だけ行う）。
@@ -40,10 +41,12 @@ export function isLiveCall(call: Call | null, nowMs: number): boolean {
 const isTerminal = (c: Call) => c.status !== 'ringing' && c.status !== 'connected'
 
 /** 指定した人が、別のセッションで通話中（または呼び出し中）か。 */
-async function isBusyElsewhere(env: FsEnv, userId: string, exceptSessionId: string, nowMs: number): Promise<boolean> {
+/** 指定した人が、（exceptId 以外の）1対1の通話中、またはグループ通話中か。exceptId は、セッションのIDか、グループのID。 */
+export async function isBusyElsewhere(env: FsEnv, userId: string, exceptId: string, nowMs: number): Promise<boolean> {
 	// 1人が関わるセッションは多くない前提で、全件を取って、メモリ上で判定する
 	const rows = await fsQuery(env, 'teach_sessions', [['memberIds', userId, 'ARRAY_CONTAINS']], 200)
-	return rows.some((r) => r.id !== exceptSessionId && isLiveCall(readCall(r.data.call), nowMs))
+	if (rows.some((r) => r.id !== exceptId && isLiveCall(readCall(r.data.call), nowMs))) return true
+	return inLiveGroupCall(env, userId, exceptId, nowMs)
 }
 
 /** 通話が終わったあと、使い終わった接続情報を消す（残っても、セッションの削除時に消える） */

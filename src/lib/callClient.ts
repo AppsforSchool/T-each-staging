@@ -13,7 +13,14 @@ import { db } from '../firebase'
 export type LinkState = 'connecting' | 'connected' | 'reconnecting'
 
 type Options = {
+	/** セッションのID（グループ通話のときは、ルームのID） */
 	sessionId: string
+	/** 接続情報（signals）を置く場所。省略すると、1対1のセッション */
+	parent?: 'teach_sessions' | 'teach_rooms'
+	/** 接続情報の文書に、足して書く項目（グループ通話の、通話の識別用） */
+	extra?: Record<string, string>
+	/** false：マイクの音（localStream）を、この接続の終了時に止めない（グループ通話では、複数の接続で、同じマイクを使うため）。省略すると true */
+	ownsStream?: boolean
 	callId: string
 	me: string
 	partnerId: string
@@ -59,9 +66,10 @@ export class CallClient {
 		// 相手が書いた接続情報だけを受け取る
 		this.unsubscribe = onSnapshot(
 			query(
-				collection(db, 'teach_sessions', o.sessionId, 'signals'),
+				collection(db, o.parent ?? 'teach_sessions', o.sessionId, 'signals'),
 				where('callId', '==', o.callId),
-				where('to', '==', o.me)
+				where('to', '==', o.me),
+				where('from', '==', o.partnerId) // グループ通話では、相手ごとに、接続を分けるため
 			),
 			(snap) => {
 				const added = snap.docChanges().filter((c) => c.type === 'added')
@@ -121,7 +129,7 @@ export class CallClient {
 		clearTimeout(this.connectTimer)
 		window.removeEventListener('online', this.onOnline)
 		this.unsubscribe()
-		this.o.localStream.getTracks().forEach((t) => t.stop())
+		if (this.o.ownsStream !== false) this.o.localStream.getTracks().forEach((t) => t.stop())
 		this.pc.close()
 		this.audio?.remove()
 		this.audio = null
@@ -131,7 +139,8 @@ export class CallClient {
 	private async send(type: SignalDoc['type'], payload: object) {
 		if (this.closed) return
 		try {
-			await addDoc(collection(db, 'teach_sessions', this.o.sessionId, 'signals'), {
+			await addDoc(collection(db, this.o.parent ?? 'teach_sessions', this.o.sessionId, 'signals'), {
+				...this.o.extra,
 				callId: this.o.callId,
 				from: this.o.me,
 				to: this.o.partnerId,

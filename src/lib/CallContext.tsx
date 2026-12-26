@@ -48,7 +48,7 @@ const ringMs = (LIMITS.ringSeconds + LIMITS.ringGraceSeconds) * 1000
 const isFreshRinging = (c: CallState<Timestamp> | null | undefined, now: number) =>
 	!!c && c.status === 'ringing' && now - c.startedAt.toMillis() < ringMs
 
-function micErrorMessage(e: unknown): string {
+export function micErrorMessage(e: unknown): string {
 	const name = (e as { name?: string })?.name
 	if (name === 'NotAllowedError' || name === 'SecurityError')
 		return 'マイクの使用が許可されていません。ブラウザの設定で許可してから、もう一度お試しください'
@@ -56,7 +56,7 @@ function micErrorMessage(e: unknown): string {
 	return 'マイクを準備できませんでした'
 }
 
-async function getMic(): Promise<MediaStream> {
+export async function getMic(): Promise<MediaStream> {
 	if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('no mediaDevices'), { name: 'SecurityError' })
 	// マイクが1つもない端末では、取得を試みず、聞くだけで参加する（環境によっては、取得が返ってこないことがあるため）
 	try {

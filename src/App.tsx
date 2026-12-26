@@ -4,6 +4,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './auth'
 import { Home } from './pages/Home'
 import { CallOverlay } from './components/CallOverlay'
+import { GroupCallToast } from './components/GroupCallUi'
 import { ContinueAccountModal, GuestEntryModal, GuestNoticeModal } from './components/EntryModals'
 import { LoginModal } from './components/LoginModal'
 import { TourOverlay } from './components/TourOverlay'
@@ -92,6 +93,7 @@ export function App() {
 		<>
 			{user && <Recorder />}
 			{user && <CallOverlay />}
+			{user && <GroupCallToast />}
 		<Routes>
 			<Route path="/" element={<RequireAuth><Home /></RequireAuth>} />
 			<Route path="/s/:id" element={<RequireAuth><SessionPage /></RequireAuth>} />
