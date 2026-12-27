@@ -96,6 +96,7 @@ export function CallBar() {
 								{ userId, muted: c.muted },
 								{ userId: c.partnerId, muted: c.partnerMuted },
 							]}
+							speaking={c.speaking}
 						/>
 					)}
 					<div className="call-bar-text">

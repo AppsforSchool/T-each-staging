@@ -6,7 +6,7 @@
 //   ・入り直した人は、joinId が新しくなる。古い接続情報とは、混ざらない。
 import type { Timestamp } from 'firebase/firestore'
 import { doc, onSnapshot } from 'firebase/firestore'
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { LIMITS } from '../../shared/limits'
 import type { GroupCallParticipant, RoomDoc } from '../../shared/types'
 import { ApiError, apiFetch } from '../api'
@@ -15,6 +15,7 @@ import { db } from '../firebase'
 import { fetchIceServers } from './callApi'
 import { CallClient, type LinkState } from './callClient'
 import { getMic, micErrorMessage, useCall } from './CallContext'
+import { SpeakingMonitor } from './speaking'
 
 export type PeerLink = LinkState | 'failed'
 type Participant = GroupCallParticipant<Timestamp>
@@ -29,6 +30,8 @@ export type GroupCallCtx = {
 	participants: Participant[]
 	/** 相手（ユーザーID）ごとの、接続の状態 */
 	links: Record<string, PeerLink>
+	/** いま話している人（ユーザーID） */
+	speaking: ReadonlySet<string>
 	muted: boolean
 	hasMic: boolean
 	needUnlock: boolean
@@ -66,6 +69,9 @@ export function GroupCallProvider({ children }: { children: ReactNode }) {
 	const clients = useRef(new Map<string, CallClient>()) // 相手の joinId → 接続
 	const activeRef = useRef<Active | null>(null)
 	const iceRef = useRef<RTCIceServer[]>(FALLBACK_ICE)
+	const [speakingJoinIds, setSpeakingJoinIds] = useState<ReadonlySet<string>>(new Set()) // 測定は、参加ごとのID（joinId）で行う
+	const monitorRef = useRef<SpeakingMonitor | null>(null)
+	const getMonitor = () => (monitorRef.current ??= new SpeakingMonitor(setSpeakingJoinIds))
 	const mutedRef = useRef(false) // 生存の通知に、ミュートの状態を添えるため
 	useEffect(() => {
 		mutedRef.current = muted
@@ -75,6 +81,9 @@ export function GroupCallProvider({ children }: { children: ReactNode }) {
 	const teardown = useCallback((message?: string) => {
 		clients.current.forEach((c) => c.close())
 		clients.current.clear()
+		monitorRef.current?.close()
+		monitorRef.current = null
+		setSpeakingJoinIds(new Set())
 		activeRef.current?.stream.getTracks().forEach((t) => t.stop())
 		activeRef.current = null
 		setActive(null)
@@ -102,6 +111,7 @@ export function GroupCallProvider({ children }: { children: ReactNode }) {
 				if (!r.callId || !r.joinId) throw new Error('bad response')
 				const a: Active = { roomId, callId: r.callId, joinId: r.joinId, stream, startedAt: Date.now() }
 				activeRef.current = a
+				getMonitor().watch(r.joinId, stream) // 自分の声
 				setActive(a)
 			} catch (e) {
 				stream?.getTracks().forEach((t) => t.stop())
@@ -135,6 +145,7 @@ export function GroupCallProvider({ children }: { children: ReactNode }) {
 					if (!keep.has(jid)) {
 						c.close()
 						clients.current.delete(jid)
+						monitorRef.current?.unwatch(jid)
 					}
 				}
 				for (const p of others) {
@@ -157,6 +168,7 @@ export function GroupCallProvider({ children }: { children: ReactNode }) {
 							onLink: (s) => setLinks((l) => ({ ...l, [p.userId]: s })),
 							onFailed: () => setLinks((l) => ({ ...l, [p.userId]: 'failed' })),
 							onNeedUnlock: () => setNeedUnlock(true),
+							onRemoteStream: (s) => getMonitor().watch(p.joinId, s), // 相手の声
 						})
 					)
 					setLinks((l) => ({ ...l, [p.userId]: 'connecting' }))
@@ -212,11 +224,15 @@ export function GroupCallProvider({ children }: { children: ReactNode }) {
 		}
 	}, [teardown])
 
+	// 測定は、参加ごとのID（joinId）で行うので、画面で使いやすいように、ユーザーIDに直す
+	const speaking = useMemo(() => new Set(participants.filter((p) => speakingJoinIds.has(p.joinId)).map((p) => p.userId)), [participants, speakingJoinIds])
+
 	const value: GroupCallCtx = {
 		active: active ? { roomId: active.roomId, callId: active.callId } : null,
 		joining,
 		participants,
 		links,
+		speaking,
 		muted,
 		hasMic: !!active && active.stream.getAudioTracks().length > 0,
 		needUnlock,
@@ -228,6 +244,7 @@ export function GroupCallProvider({ children }: { children: ReactNode }) {
 		toggleMute: () => setMuted((m) => !m),
 		unlock: () => {
 			clients.current.forEach((c) => c.unlock())
+			monitorRef.current?.resume()
 			setNeedUnlock(false)
 		},
 	}

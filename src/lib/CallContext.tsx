@@ -11,6 +11,7 @@ import { ApiError } from '../api'
 import { useAuth } from '../auth'
 import { db } from '../firebase'
 import { CallClient, type LinkState } from './callClient'
+import { SpeakingMonitor } from './speaking'
 import { callRequest, fetchIceServers } from './callApi'
 
 type Row = SessionDoc<Timestamp>
@@ -29,6 +30,8 @@ export type CallCtx = {
 	muted: boolean
 	/** 相手が、ミュートにしているか */
 	partnerMuted: boolean
+	/** いま話している人（ユーザーID） */
+	speaking: ReadonlySet<string>
 	hasMic: boolean
 	needUnlock: boolean
 	route: string
@@ -99,6 +102,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
 	const clientRef = useRef<CallClient | null>(null)
 	const makingClient = useRef(false)
 	const mutedRef = useRef(false) // 生存の知らせに、ミュートの状態を添えるため
+	const [speaking, setSpeaking] = useState<ReadonlySet<string>>(new Set())
+	const monitorRef = useRef<SpeakingMonitor | null>(null)
+	const getMonitor = () => (monitorRef.current ??= new SpeakingMonitor(setSpeaking))
 	useEffect(() => {
 		mutedRef.current = muted
 	}, [muted])
@@ -141,6 +147,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
 	const teardown = useCallback((message: string | null) => {
 		clientRef.current?.close()
 		clientRef.current = null
+		monitorRef.current?.close()
+		monitorRef.current = null
+		setSpeaking(new Set())
 		makingClient.current = false
 		setLocal((l) => {
 			l?.stream.getTracks().forEach((t) => t.stop())
@@ -201,6 +210,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 		fetchIceServers()
 			.then(({ iceServers }) => {
 				if (makingClient.current === false) return // 準備中に、終わった
+				getMonitor().watch(userId, local.stream) // 自分の声
 				clientRef.current = new CallClient({
 					sessionId: local.sessionId,
 					callId: local.callId,
@@ -211,6 +221,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 					localStream: local.stream,
 					onLink: setLink,
 					onNeedUnlock: () => setNeedUnlock(true),
+					onRemoteStream: (s) => getMonitor().watch(partner, s), // 相手の声
 					onFailed: () => {
 						callRequest(local.sessionId, 'end', { callId: local.callId, reason: 'disconnected' }).catch(() => {})
 						teardown('通話が切断されました')
@@ -308,7 +319,13 @@ export function CallProvider({ children }: { children: ReactNode }) {
 	}, [incomingKey])
 
 	// ---- ログアウトなどで、画面を離れるとき ----
-	useEffect(() => () => clientRef.current?.close(), [])
+	useEffect(
+		() => () => {
+			clientRef.current?.close()
+			monitorRef.current?.close()
+		},
+		[]
+	)
 	useEffect(() => {
 		if (!userId) teardown(null)
 	}, [userId, teardown])
@@ -388,6 +405,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
 	const unlock = useCallback(() => {
 		clientRef.current?.unlock()
+		monitorRef.current?.resume()
 		setNeedUnlock(false)
 	}, [])
 
@@ -398,6 +416,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 		callStartedAt: call?.answeredAt?.toDate() ?? call?.startedAt.toDate() ?? null,
 		muted,
 		partnerMuted: !!partnerId && (call?.mutedIds ?? []).includes(partnerId),
+		speaking,
 		hasMic: (local?.stream.getAudioTracks().length ?? 0) > 0,
 		needUnlock,
 		route,

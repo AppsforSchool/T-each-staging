@@ -33,6 +33,8 @@ type Options = {
 	onFailed(): void
 	/** iOSなどで、音の自動再生がブロックされた。画面に「音を出す」ボタンを出す */
 	onNeedUnlock(): void
+	/** 相手の音声を受け取った（話している人の検出に使う） */
+	onRemoteStream?(stream: MediaStream): void
 }
 
 const RESTART_INTERVAL_MS = 5000
@@ -240,5 +242,6 @@ export class CallClient {
 		document.body.appendChild(a)
 		this.audio = a
 		a.play().catch(() => this.o.onNeedUnlock())
+		this.o.onRemoteStream?.(stream)
 	}
 }

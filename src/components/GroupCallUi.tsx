@@ -24,7 +24,7 @@ export function GroupCallBar() {
 	return (
 		<div className="call-bar connected">
 			<div className="call-bar-left">
-				<CallAvatars items={g.participants.map((p) => ({ userId: p.userId, muted: p.userId === userId ? g.muted : !!p.muted }))} />
+				<CallAvatars items={g.participants.map((p) => ({ userId: p.userId, muted: p.userId === userId ? g.muted : !!p.muted }))} speaking={g.speaking} />
 				{status && (
 					<div className="call-bar-text">
 						<span className={failed || reconnecting ? 'gcall-person warn' : 'gcall-person'}>{status}</span>

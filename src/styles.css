@@ -1540,12 +1540,16 @@ body.no-scroll {
 .call-avatars {
 	display: flex;
 	align-items: center;
+	/* 押せる（参加者の一覧を開く）。ボタンの見た目は、消す */
+	background: none;
+	border: none;
+	padding: 0;
+	cursor: pointer;
+	font: inherit;
+	color: inherit;
 }
 .call-avatars > *:not(:first-child) {
 	margin-left: -0.9rem;
-}
-.call-avatars .profile-tap {
-	display: inline-flex;
 }
 .call-avatars .avatar-circle {
 	width: 2.9rem;
@@ -1575,4 +1579,15 @@ body.no-scroll {
 	background: var(--danger);
 	transform: translate(-50%, -50%) rotate(-45deg);
 	pointer-events: none;
+}
+
+/* 話している人：アイコンの枠が光る（隣のアイコンに隠れないように、前に出す） */
+.call-avatar-item.speaking {
+	z-index: 1;
+}
+.call-avatar-item .avatar-circle {
+	transition: box-shadow 0.12s;
+}
+.call-avatar-item.speaking .avatar-circle {
+	box-shadow: 0 0 0 3px var(--primary);
 }
