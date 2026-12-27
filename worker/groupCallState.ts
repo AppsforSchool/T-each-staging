@@ -18,7 +18,7 @@ export function readGroupCall(v: unknown): GroupCall | null {
 	for (const p of c.participants) {
 		const q = p as Record<string, unknown>
 		if (q && typeof q.userId === 'string' && typeof q.joinId === 'string' && isDate(q.joinedAt) && isDate(q.lastPingAt)) {
-			participants.push({ userId: q.userId, joinId: q.joinId, joinedAt: q.joinedAt, lastPingAt: q.lastPingAt })
+			participants.push({ userId: q.userId, joinId: q.joinId, joinedAt: q.joinedAt, lastPingAt: q.lastPingAt, muted: q.muted === true })
 		}
 	}
 	return { id: c.id, startedBy: c.startedBy, startedAt: c.startedAt, endedAt: isDate(c.endedAt) ? c.endedAt : null, participants }

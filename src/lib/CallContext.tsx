@@ -27,6 +27,8 @@ export type CallCtx = {
 	partnerId: string | null
 	callStartedAt: Date | null // 通話中の、開始時刻（経過時間の表示用）
 	muted: boolean
+	/** 相手が、ミュートにしているか */
+	partnerMuted: boolean
 	hasMic: boolean
 	needUnlock: boolean
 	route: string
@@ -96,6 +98,10 @@ export function CallProvider({ children }: { children: ReactNode }) {
 	const [tick, setTick] = useState(0) // 時間切れで、再描画するため
 	const clientRef = useRef<CallClient | null>(null)
 	const makingClient = useRef(false)
+	const mutedRef = useRef(false) // 生存の知らせに、ミュートの状態を添えるため
+	useEffect(() => {
+		mutedRef.current = muted
+	}, [muted])
 
 	// ---- セッション一覧の購読（着信の検知） ----
 	useEffect(() => {
@@ -224,12 +230,19 @@ export function CallProvider({ children }: { children: ReactNode }) {
 	useEffect(() => {
 		if (!local || !connectedKey || call?.status !== 'connected') return
 		const t = setInterval(
-			() => callRequest(local.sessionId, 'ping', { callId: local.callId }).catch(() => {}),
+			() => callRequest(local.sessionId, 'ping', { callId: local.callId, muted: mutedRef.current }).catch(() => {}),
 			LIMITS.callPingSeconds * 1000
 		)
 		return () => clearInterval(t)
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [connectedKey, call?.status])
+
+	// ---- 通話中：ミュートを切り替えたら、相手の画面にも、表示が出るように、Workerへ知らせる ----
+	useEffect(() => {
+		if (!local || phase !== 'connected') return
+		callRequest(local.sessionId, 'mute', { callId: local.callId, muted }).catch(() => {})
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [muted, phase === 'connected'])
 
 	// ---- 通話中：接続の経路の表示（5秒おき） ----
 	useEffect(() => {
@@ -384,6 +397,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
 		partnerId,
 		callStartedAt: call?.answeredAt?.toDate() ?? call?.startedAt.toDate() ?? null,
 		muted,
+		partnerMuted: !!partnerId && (call?.mutedIds ?? []).includes(partnerId),
 		hasMic: (local?.stream.getAudioTracks().length ?? 0) > 0,
 		needUnlock,
 		route,

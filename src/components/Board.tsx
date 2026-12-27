@@ -125,6 +125,13 @@ function savePrefs(prefs: TLUserPreferences) {
 	}
 }
 
+/** 「コンテンツにもどる」と同じ大きさに合わせる（いま開いているページの図形が、すべて収まる大きさ。拡大は100%まで）。図形がなければ、何もしない。
+ *  ボードを開いたときと、ページを切り替えるたびに、実行する。 */
+function fitToContent(editor: Editor) {
+	const bounds = editor.getCurrentPageBounds()
+	if (bounds) editor.zoomToBounds(bounds, { targetZoom: 1, immediate: true })
+}
+
 // ★ 最後に開いていたページの記憶（この端末のこのブラウザだけ）。
 //   ボードごと（種類＋ボードのID）に、最後に開いていたページのIDを、localStorage の1つのキーにまとめて保存する。
 //   ボードを開いたとき、そのページがまだあれば、そのページを開く。なくなっていれば、何もしない（最初のページのまま）。
@@ -280,9 +287,8 @@ function BoardInner({
 			if (savedPage && PageRecordType.isId(savedPage) && savedPage !== editor.getCurrentPageId() && editor.getPage(savedPage)) {
 				editor.setCurrentPage(savedPage)
 			}
-			// 開いたときの表示の大きさ：「コンテンツにもどる」ボタンと同じ（ページ内の図形が、すべて収まる大きさ。拡大は100%まで）。図形がなければ、そのまま
-			const contentBounds = editor.getCurrentPageBounds()
-			if (contentBounds) editor.zoomToBounds(contentBounds, { targetZoom: Math.min(1, editor.getZoomLevel()), immediate: true })
+			// 開いたときの表示の大きさ：「コンテンツにもどる」と同じ（ページ内の図形が、すべて収まる大きさ。拡大は100%まで）
+			fitToContent(editor)
 
 			let lastPageId: string = editor.getCurrentPageId()
 			const stopPage = editor.store.listen(
@@ -291,6 +297,10 @@ function BoardInner({
 					if (id === lastPageId) return
 					lastPageId = id
 					saveLastPage(boardKey, id)
+					// ページを切り替えたときも、そのページの図形が収まる大きさに合わせる（切り替えが落ち着いてから実行する）
+					editor.timers.requestAnimationFrame(() => {
+						if (!editor.isDisposed && editor.getCurrentPageId() === id) fitToContent(editor)
+					})
 				},
 				{ scope: 'session' }
 			)

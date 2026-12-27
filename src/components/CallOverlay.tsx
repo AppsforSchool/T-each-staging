@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { useAuth } from '../auth'
 import { useCall } from '../lib/CallContext'
 import { useUser } from '../lib/users'
+import { CallAvatars } from './CallAvatars'
 import { ProfileTap } from './ProfileTap'
 
 function Elapsed({ since }: { since: Date | null }) {
@@ -73,6 +75,7 @@ export function CallOverlay() {
 /** 呼び出し中・通話中の帯。ヘッダーの下に出す（ボードを広く使う画面でも、ボードを隠さず、その分だけ、ボードが縮む）。 */
 export function CallBar() {
 	const c = useCall()
+	const { userId } = useAuth()
 	const here = useLocation().pathname
 	const partner = useUser(c.partnerId)
 	const name = partner?.name ?? '…'
@@ -86,6 +89,15 @@ export function CallBar() {
 			c.phase === 'orphan') && (
 			<>
 				<div className={`call-bar ${c.phase}`}>
+					<div className="call-bar-left">
+					{userId && c.partnerId && (
+						<CallAvatars
+							items={[
+								{ userId, muted: c.muted },
+								{ userId: c.partnerId, muted: c.partnerMuted },
+							]}
+						/>
+					)}
 					<div className="call-bar-text">
 						{c.phase === 'calling' && <b>
 							<ProfileTap userId={c.partnerId}>{name}さん</ProfileTap>を呼び出し中…
@@ -106,6 +118,7 @@ export function CallBar() {
 							<ProfileTap userId={c.partnerId}>{name}さん</ProfileTap>との通話が、つながっていません
 						</b>}
 						{c.phase === 'connected' && c.route && <span className="call-route">{c.route}</span>}
+					</div>
 					</div>
 					<div className="call-bar-actions">
 						{c.needUnlock && (

@@ -1529,3 +1529,50 @@ body.no-scroll {
 .gcall-person.warn {
 	color: var(--danger);
 }
+
+/* 通話の帯：いま通話している人のアイコン（重ねて並べる。問題投稿サイトの「解いた人」と同じ見せ方で、アイコンは大きめ） */
+.call-bar-left {
+	display: flex;
+	align-items: center;
+	gap: 0.7rem;
+	min-width: 0;
+}
+.call-avatars {
+	display: flex;
+	align-items: center;
+}
+.call-avatars > *:not(:first-child) {
+	margin-left: -0.9rem;
+}
+.call-avatars .profile-tap {
+	display: inline-flex;
+}
+.call-avatars .avatar-circle {
+	width: 2.9rem;
+	height: 2.9rem;
+	min-width: 2.9rem;
+	font-size: 1.15rem;
+	box-sizing: border-box;
+	border: 2px solid var(--surface);
+}
+.call-avatar-item {
+	position: relative;
+	display: inline-flex;
+	border-radius: var(--radius-full);
+}
+/* ミュート中：アイコンを薄暗くして、赤い斜線を引く */
+.call-avatar-item.muted .avatar-circle {
+	filter: brightness(0.5);
+}
+.call-avatar-item.muted::after {
+	content: '';
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	width: 92%;
+	height: 3px;
+	border-radius: 2px;
+	background: var(--danger);
+	transform: translate(-50%, -50%) rotate(-45deg);
+	pointer-events: none;
+}

@@ -10,7 +10,7 @@ import { inLiveGroupCall } from './groupCallState'
 // 通話の状態の変更は、すべてここ（Worker）を通す。誰が・どの状態から・何にできるかは、ここ1か所で決める。
 // 接続情報（SDP・ICE候補）は、画面がFirestoreの signals に直接書く（ここでは扱わない。不要になった分の削除だけ行う）。
 
-const ACTIONS = ['start', 'answer', 'reject', 'cancel', 'timeout', 'end', 'ping'] as const
+const ACTIONS = ['start', 'answer', 'reject', 'cancel', 'timeout', 'end', 'ping', 'mute'] as const
 type CallAction = (typeof ACTIONS)[number]
 
 type Call = CallState<Date>
@@ -21,6 +21,14 @@ const ICE_SERVERS = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.goog
 /** POST /api/ice-servers — ログインしている人に、ICEサーバーの設定を返す。 */
 export async function iceServers(): Promise<Response> {
 	return Response.json({ iceServers: ICE_SERVERS })
+}
+
+/** ミュートにしている人の一覧に、自分を加える／外す */
+function withMuted(ids: string[] | undefined, me: string, muted: boolean): string[] {
+	const set = new Set(Array.isArray(ids) ? ids.filter((x) => typeof x === 'string') : [])
+	if (muted) set.add(me)
+	else set.delete(me)
+	return [...set]
 }
 
 function readCall(v: unknown): Call | null {
@@ -89,7 +97,7 @@ export async function callAction(
 	const action = String(request.params.action ?? '') as CallAction
 	if (!(ACTIONS as readonly string[]).includes(action)) return fail(404, 'unknown_action', '不明な操作です')
 	if (!/^[0-9a-f-]{36}$/.test(sessionId)) return fail(404, 'not_found', 'セッションが見つかりません')
-	const body = (await request.json().catch(() => ({}))) as { reason?: unknown; callId?: unknown }
+	const body = (await request.json().catch(() => ({}))) as { reason?: unknown; callId?: unknown; muted?: unknown }
 	const reqCallId = typeof body.callId === 'string' ? body.callId : null
 	const disconnected = body.reason === 'disconnected'
 
@@ -232,8 +240,21 @@ export async function callAction(
 				if (!call) return invalidState()
 				if (call.status !== 'connected') return Response.json({ ok: true, status: call.status })
 				plan = {
-					call: { ...call, lastPingAt: now },
+					// ミュートの状態も、一緒に、確かめ直す（変更が届かなかった場合に、直すため）
+					call: { ...call, lastPingAt: now, ...(typeof body.muted === 'boolean' ? { mutedIds: withMuted(call.mutedIds, me, body.muted) } : {}) },
 					touchActivity: true,
+					res: Response.json({ ok: true, status: 'connected' }),
+				}
+				break
+			}
+
+			// ミュートの切り替え。相手の画面に、ミュートの表示を出すために、通話の状態に持つ（活動時刻は、更新しない）
+			case 'mute': {
+				if (!call) return invalidState()
+				if (call.status !== 'connected') return Response.json({ ok: true, status: call.status })
+				plan = {
+					call: { ...call, mutedIds: withMuted(call.mutedIds, me, body.muted === true) },
+					touchActivity: false,
 					res: Response.json({ ok: true, status: 'connected' }),
 				}
 				break

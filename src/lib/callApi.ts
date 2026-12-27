@@ -1,7 +1,7 @@
 import type { CallStatus } from '../../shared/types'
 import { apiFetch } from '../api'
 
-export type CallAction = 'start' | 'answer' | 'reject' | 'cancel' | 'timeout' | 'end' | 'ping'
+export type CallAction = 'start' | 'answer' | 'reject' | 'cancel' | 'timeout' | 'end' | 'ping' | 'mute'
 
 export type CallResult = { ok: true; status: CallStatus; callId?: string }
 

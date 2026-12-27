@@ -69,6 +69,8 @@ export type CallState<T = Date> = {
 	endReason: 'disconnected' | null // 再接続できずに終了したとき
 	/** 通話中に、参加者の画面が定期的に更新する。これが長く止まった通話は、放置されたものとして扱う。 */
 	lastPingAt: T
+	/** いまミュートにしている人（ユーザーID）。相手の画面に、ミュートの表示を出すために共有する。無ければ、誰もミュートにしていない */
+	mutedIds?: string[]
 }
 
 /** teach_sessions/{sessionId}/signals/{signalId} — WebRTCの接続情報。参加者が作成のみ可能（更新・削除は不可）。 */
@@ -123,7 +125,7 @@ export type SessionSecrets = {
 export type RoomType = 'direct' | 'group'
 
 /** グループ通話の参加者。joinId は、参加のたびに新しくなる（入り直した人の、古い接続と混ざらないようにするため） */
-export type GroupCallParticipant<T = Date> = { userId: string; joinId: string; joinedAt: T; lastPingAt: T }
+export type GroupCallParticipant<T = Date> = { userId: string; joinId: string; joinedAt: T; lastPingAt: T; muted?: boolean }
 
 /** グループの通話の状態（teach_rooms/{roomId}.call）。Workerだけが書く。参加者が全員いなくなると、endedAt が入る。
  *  参加者の画面は、30秒おきに lastPingAt を更新する。90秒以上止まった参加者は、いなくなったものとして扱う。 */

@@ -4,21 +4,9 @@ import { LIMITS } from '../../shared/limits'
 import type { RoomDoc } from '../../shared/types'
 import { useAuth } from '../auth'
 import { useCall } from '../lib/CallContext'
-import { type PeerLink, useGroupCall } from '../lib/GroupCallContext'
-import { useUser } from '../lib/users'
+import { useGroupCall } from '../lib/GroupCallContext'
 import { useViewOnly } from '../lib/viewAs'
-
-const linkText = (l: PeerLink | undefined) => (l === 'connected' ? '' : l === 'reconnecting' ? '（再接続中…）' : l === 'failed' ? '（つながりません）' : '（接続中…）')
-
-function Person({ userId, link, isMe }: { userId: string; link: PeerLink | undefined; isMe: boolean }) {
-	const u = useUser(userId)
-	return (
-		<span className={link === 'failed' || link === 'reconnecting' ? 'gcall-person warn' : 'gcall-person'}>
-			{isMe ? 'あなた' : (u?.name ?? '…')}
-			{!isMe && linkText(link)}
-		</span>
-	)
-}
+import { CallAvatars } from './CallAvatars'
 
 /** グループ通話に参加している間、ヘッダーの下に出す帯（ボードを隠さず、その分だけ、ボードが縮む）。 */
 export function GroupCallBar() {
@@ -27,17 +15,21 @@ export function GroupCallBar() {
 	const here = useLocation().pathname
 	if (!g.active) return null
 	const onRoom = here === `/r/${g.active.roomId}`
+	const others = g.participants.filter((p) => p.userId !== userId)
+	const failed = others.some((p) => g.links[p.userId] === 'failed')
+	const reconnecting = others.some((p) => g.links[p.userId] === 'reconnecting')
+	const connecting = others.some((p) => g.links[p.userId] === 'connecting' || g.links[p.userId] === undefined)
+	// 状態の文字は、問題があるときだけ出す（普段は、アイコンだけ）
+	const status = failed ? 'つながらない人がいます（退出して、入り直してください）' : reconnecting ? '再接続中…' : connecting && others.length > 0 ? '接続中…' : !g.hasMic ? '聞くだけ' : ''
 	return (
 		<div className="call-bar connected">
-			<div className="call-bar-text">
-				<b>
-					グループ通話：{g.participants.length}人{!g.hasMic && '（聞くだけ）'}
-				</b>
-				<div className="gcall-people">
-					{g.participants.map((p) => (
-						<Person key={p.joinId} userId={p.userId} link={g.links[p.userId]} isMe={p.userId === userId} />
-					))}
-				</div>
+			<div className="call-bar-left">
+				<CallAvatars items={g.participants.map((p) => ({ userId: p.userId, muted: p.userId === userId ? g.muted : !!p.muted }))} />
+				{status && (
+					<div className="call-bar-text">
+						<span className={failed || reconnecting ? 'gcall-person warn' : 'gcall-person'}>{status}</span>
+					</div>
+				)}
 			</div>
 			<div className="call-bar-actions">
 				{g.needUnlock && (
@@ -98,7 +90,7 @@ export function GroupCallButton({ room, roomId }: { room: RoomDoc<Timestamp>; ro
 			title={busy ? '1対1の通話中です' : full ? `満員です（最大${LIMITS.groupCallMaxParticipants}人）` : undefined}
 			onClick={() => void (live > 0 ? g.join(roomId) : g.start(roomId))}
 		>
-			{g.joining ? '準備中…' : full ? '満員' : live > 0 ? `通話に参加（${live}人）` : '通話を開始'}
+			{g.joining ? '準備中…' : full ? '満員' : live > 0 ? '通話に参加' : '通話を開始'}
 		</button>
 	)
 }

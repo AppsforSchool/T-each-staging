@@ -12,7 +12,7 @@ import { type GroupCall, liveParticipants, type Participant, readGroupCall } fro
 //   ・始め方は「参加したい人が入る形」：誰かが start すると、通話が始まる。ほかのメンバーは、好きなときに join で入り、leave で抜ける。全員が抜けると、通話が終わる。
 //   ・参加者の画面は、30秒おきに ping を送る。90秒以上止まった参加者は、いなくなったものとして、次の操作のときに取り除く。
 
-const ACTIONS = ['start', 'join', 'leave', 'ping'] as const
+const ACTIONS = ['start', 'join', 'leave', 'ping', 'mute'] as const
 type Action = (typeof ACTIONS)[number]
 
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
@@ -35,6 +35,9 @@ export async function groupCallAction(request: IRequest, env: FsEnv, who: { user
 	const action = String(request.params.action ?? '') as Action
 	if (!(ACTIONS as readonly string[]).includes(action)) return fail(404, 'unknown_action', '不明な操作です')
 	if (!/^[0-9a-f-]{36}$/.test(roomId)) return fail(404, 'not_found', 'グループが見つかりません')
+	// ミュートの状態（ping と mute で受け取る）。相手の画面に、ミュートの表示を出すために、通話の状態に持つ
+	const body = (await request.json().catch(() => ({}))) as { muted?: unknown }
+	const mutedReq = typeof body.muted === 'boolean' ? body.muted : null
 
 	// ルームの文書は、チャットの既読などでも更新される。同時に更新が入って失敗したら、読み直して、数回やり直す
 	for (let attempt = 0; attempt < 3; attempt++) {
@@ -62,7 +65,7 @@ export async function groupCallAction(request: IRequest, env: FsEnv, who: { user
 			const others = (alive ? live : []).filter((p) => p.userId !== me) // 自分の古い記録は、入れ替える（画面を開き直して、入り直した場合）
 			if (others.length >= LIMITS.groupCallMaxParticipants) return fail(409, 'full', `満員です（最大${LIMITS.groupCallMaxParticipants}人）`)
 			const joinId = crypto.randomUUID()
-			const mine: Participant = { userId: me, joinId, joinedAt: now, lastPingAt: now }
+			const mine: Participant = { userId: me, joinId, joinedAt: now, lastPingAt: now, muted: false }
 			next = { ...base, participants: [...others, mine] }
 			res = Response.json({ ok: true, callId: base.id, joinId })
 		} else if (action === 'leave') {
@@ -73,9 +76,13 @@ export async function groupCallAction(request: IRequest, env: FsEnv, who: { user
 			if (rest.length === 0) endedCallId = stored.id
 			res = Response.json({ ok: true })
 		} else {
-			// ping
+			// ping（生存の通知。ミュートの状態も、一緒に、確かめ直す）／ mute（ミュートの切り替え）
 			if (!alive || !stored || !live.some((p) => p.userId === me)) return Response.json({ ok: true, inCall: false })
-			next = { ...stored, participants: live.map((p) => (p.userId === me ? { ...p, lastPingAt: now } : p)) }
+			const muted = mutedReq
+			next = {
+				...stored,
+				participants: live.map((p) => (p.userId === me ? { ...p, lastPingAt: now, ...(muted !== null ? { muted } : {}) } : p)),
+			}
 			res = Response.json({ ok: true, inCall: true })
 		}
 

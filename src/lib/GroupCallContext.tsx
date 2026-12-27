@@ -46,11 +46,11 @@ const Ctx = createContext<GroupCallCtx | null>(null)
 const FALLBACK_ICE: RTCIceServer[] = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }]
 const GRACE_MS = 8000 // 入った直後は、文書の更新が届くまで、少し時間がかかる
 
-const post = (roomId: string, action: 'start' | 'join' | 'leave' | 'ping') =>
+const post = (roomId: string, action: 'start' | 'join' | 'leave' | 'ping' | 'mute', body: object = {}) =>
 	apiFetch<{ ok: boolean; callId?: string; joinId?: string; inCall?: boolean }>(`/api/rooms/${roomId}/call/${action}`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
-		body: '{}',
+		body: JSON.stringify(body),
 	})
 
 export function GroupCallProvider({ children }: { children: ReactNode }) {
@@ -66,6 +66,10 @@ export function GroupCallProvider({ children }: { children: ReactNode }) {
 	const clients = useRef(new Map<string, CallClient>()) // 相手の joinId → 接続
 	const activeRef = useRef<Active | null>(null)
 	const iceRef = useRef<RTCIceServer[]>(FALLBACK_ICE)
+	const mutedRef = useRef(false) // 生存の通知に、ミュートの状態を添えるため
+	useEffect(() => {
+		mutedRef.current = muted
+	}, [muted])
 
 	/** 後片付け（接続を閉じ、マイクを止める）。message があれば、画面に知らせる */
 	const teardown = useCallback((message?: string) => {
@@ -171,7 +175,7 @@ export function GroupCallProvider({ children }: { children: ReactNode }) {
 		const a = active
 		const t = setInterval(async () => {
 			try {
-				const r = await post(a.roomId, 'ping')
+				const r = await post(a.roomId, 'ping', { muted: mutedRef.current })
 				if (r.inCall === false && activeRef.current === a && Date.now() - a.startedAt > GRACE_MS) teardown('通話から外れました（接続が長く途切れたため）')
 			} catch {
 				// 通信できないときは、次の機会に回す（90秒止まるまでは、通話に残れる）
@@ -180,10 +184,17 @@ export function GroupCallProvider({ children }: { children: ReactNode }) {
 		return () => clearInterval(t)
 	}, [active, teardown])
 
-	// ---- ミュート ----
+	// ---- ミュート（自分のマイクを止め、ほかの参加者の画面にも、ミュートの表示が出るように、Workerへ知らせる） ----
 	useEffect(() => {
 		active?.stream.getAudioTracks().forEach((t) => (t.enabled = !muted))
 	}, [active, muted])
+	const activeJoinId = active?.joinId ?? null
+	useEffect(() => {
+		const a = activeRef.current
+		if (!a || !activeJoinId) return
+		post(a.roomId, 'mute', { muted }).catch(() => {})
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [activeJoinId, muted])
 
 	// ログアウトなどで、利用者が変わったら、通話を閉じる
 	useEffect(() => {
